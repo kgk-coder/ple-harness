@@ -1,67 +1,28 @@
-# custom-openai: full-featured custom harness on the OpenAI API
+# ple-harness: Phased Engineering Studio + Adversarial QA/QC Auditor
 
-The most complete reference harness in this repository. It talks to the model via the OpenAI Chat Completions API (the Responses API for OpenAI's GPT-6 models) using `MODEL_BASE_URL`, `MODEL_API_KEY`, and `MODEL_NAME`, so the exact same code runs against any `google-cloud/<id>` model (by default `google-cloud/gpt-oss-120b`) and, for local runs, against OpenAI or a model you serve ([`local-model`](../local-model/) uses `serve.py` unchanged). For a stripped-down version of the core loop in under 250 lines, see [`minimal`](../minimal/).
+Autonomous agent harness for **Physical-Engineering's Last Exam (PLE)**, configured by default for `google-cloud/gpt-oss-120b` (and automatically adapting context budgets and multimodal vision when switched to any other Google-sponsored `google-cloud/<id>` model such as `google-cloud/claude-opus-5-5` or `google-cloud/gemini-4-argon`).
 
 | File | Purpose |
 |---|---|
-| `serve.py` | Agent loop, container and MCP tools, context compaction, and deadline management |
-| `taskbridge.py` | Serve protocol implementation (shared across Python samples) |
+| `serve.py` | Phased Worker → Container Linter → Fresh-Context Adversarial Auditor orchestrator, streaming, retries, and context compaction |
+| `tools.py` | Container tools (`bash`, paginated `read_file`, `write_file`, `edit_file`, `inspect_file`, `view_image`, `/tmp` scratchpad `save_notes`/`read_notes`, and MCP discovery) |
+| `linter.py` | Deterministic, read-only container deliverable checker (ZIP root/member validation, CSV/XLSX/DOCX/JSON/IFC/DXF parseability, and placeholder/NaN detection) |
+| `prompts.py` | Engineering Worker, compaction handoff, and QA/QC Auditor prompts |
+| `taskbridge.py` | PLE Serve Protocol v1 WebSocket implementation |
 | `requirements.txt` | Pinned `openai` and `websockets` dependencies |
-| `submission.yaml` | Model declaration, build command, and server startup command |
+| `submission.yaml` | Model declaration, build command, and server startup configuration |
 
-## How it works
+## Architecture Highlights
 
-### Tools and MCP discovery
-The model gets four core tools that execute inside the task container: `bash`,
-`read_file`, `write_file` (with `append` support for large files), and
-`edit_file` (exact string replacement).
+### 1. Engineering & Document Inspection Tools (`tools.py`)
+- **`inspect_file`**: Extracts structured intelligence directly inside the task container for `.pdf` (page counts, embedded text coordinates, **PDF review annotations/markups**, and **scanned image-only page flags**), `.xlsx`/`.xls` (sheet dimensions, row previews, and formula cell counts), `.docx` (paragraphs, headings, and tables), `.dxf` (units, bounding box, layers, entity counts, and text labels), `.ifc` (schema, entity counts, and property sets), `.zip` (archive manifest), and images (dimensions, color clusters, and OCR when `tesseract` is present).
+- **`view_image`**: Renders `.pdf` pages or crops `.png`/`.jpg`/`.webp` drawings (`crop=[x0, y0, x1, y1]`). On text-only models (`gpt-oss-120b`), returns deterministic coordinate/annotation/color/OCR metadata without triggering multimodal `400` errors; on vision models (`claude-opus-5-5`, `gemini-4-argon`, etc.), attaches rendered image blocks and evicts older inspected images during compaction.
+- **Paginated `read_file` & Concurrent Read Execution**: Returns 1-based line numbers with `offset`/`limit` paging (auto-delegating structured/binary files to `inspect_file`), and executes consecutive read-only tool calls concurrently (`asyncio.Semaphore(6)`) while serializing file writes under a lock.
+- **Persistent `/tmp` Scratchpad (`save_notes` / `read_notes`)**: Stores governing-vs-superseded document rulings, unit conversions, and deliverable checklists in `/tmp/.ple_scratchpad/notes.md` (outside deliverable paths) and automatically re-attaches them during 131K context compactions.
 
-When a task provides MCP servers (documents, spreadsheets, email, CAD, etc.),
-small catalogs (up to 128 total tools and under 40,000 characters of schema
-JSON) are exposed directly as function tools. When the catalog is larger, the
-prompt lists the available MCP servers and provides `mcp_find` and `mcp_call`
-tools so the model can search and invoke them on demand without bloating every
-prompt.
-
-### GPT-6 on the Responses API
-In a local run on `openai/<model>`, OpenAI's GPT-6 models (such as
-`gpt-6-astra`) reject requests that combine function tools with
-`reasoning_effort` on `/v1/chat/completions`, so `serve.py` calls them through
-the Responses API at `max` effort (and automatically falls back to the Responses
-API if any other model returns that `400`). The harness keeps its internal
-message history in Chat Completions format and converts it on each call, passing
-`store: false` and round-tripping output items (including encrypted reasoning
-items) across turns. All other models, including `local-model`, use Chat
-Completions.
-
-### Streaming and deadline handling
-Every model call is streamed. Tool calls execute and return results along with
-the remaining time from `limits.agent_timeout_sec`. If a response is truncated
-at the token limit or empty, the harness prompts the model to continue and
-stitches truncated replies together.
-
-`serve.py` caps every `bash` command's timeout so it ends before the wrap-up
-window. Three minutes before the task deadline, it interrupts any in-flight
-stream and asks the model for its final summary. If time runs out before the summary finishes,
-whatever text has streamed so far is sent as `final_message`.
-
-### Retries and context compaction
-Assistant messages preserve provider-specific fields (such as Gemini thought
-signatures and Claude signed thinking blocks), and Claude calls mark the system
-prompt and newest message with `cache_control` for prompt caching. Timeouts,
-`429` rate limits, `5xx` errors, dropped connections, mid-stream errors, and
-streams that end without a finish reason are retried up to five times with
-backoff (`RETRY_WAITS`, 5 seconds to 2 minutes, stopping before the wrap-up
-window) without adding failed partial responses to the conversation. If an
-endpoint rejects `max_completion_tokens`, the harness falls back to `max_tokens`
-or lowers the requested limit automatically.
-
-To keep long runs within the context window, large tool outputs are head/tail
-truncated immediately. Once the prompt exceeds `COMPACT_AT_TOKENS` (or if the
-endpoint returns a context-length error), the harness first trims older tool
-outputs that the model has already seen. If the conversation is still too large,
-it asks the model to summarize older turns into concise notes while preserving
-Claude's signed thinking blocks on the recent turns kept in history.
+### 2. Deterministic Linter + Fresh-Context Adversarial Auditor (`linter.py`, `serve.py`)
+- Before finalizing any substantive engineering run, `linter.py` runs a fast, 0-token read-only container check verifying target files, `.zip` archive structure, `.xlsx`/`.docx`/`.json`/`.ifc`/`.dxf`/`.py` parseability, fenced ````json` blocks, and absence of fatal placeholder values (`TBD`, `TBA`, `NaN`, `Inf`, `#REF!`).
+- Next, a **Fresh-Context Adversarial Auditor** starts with a clean conversation and read-only tools to independently check hard constraints, calculations, `constraint_register` authority hygiene (catching `SUPERSEDED`/cancelled citations), and MCP app state, returning `PASS` or actionable numbered fixes for up to `MAX_AUDIT_ROUNDS` rounds.
 
 ## Configuring the model
 
