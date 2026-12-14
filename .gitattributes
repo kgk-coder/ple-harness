@@ -1,0 +1,2 @@
+# Check out text files with LF line endings everywhere so bash scripts run cleanly in Linux containers.
+* text=auto eol=lf
