@@ -160,6 +160,12 @@ client = openai.AsyncOpenAI(
     max_retries=0,
     timeout=1200,
 )
+GROQ_ENDPOINT = "api.groq.com" in os.environ.get("MODEL_BASE_URL", "").lower()
+GROQ_LOCAL_MODE = os.environ.get("GROQ_LOCAL_MODE") == "1"
+GROQ_TPM_ERROR = re.compile(
+    r"tokens per minute \(TPM\): Limit ([\d,]+), Requested ([\d,]+)",
+    re.I,
+)
 
 
 def parse_arguments(call: dict[str, Any]) -> dict[str, Any] | str:
@@ -198,9 +204,15 @@ def is_pass_verdict(text: str) -> bool:
 
 
 def clean_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-  """Strips internal `_`-prefixed tracking keys before sending to an API."""
+  """Strips internal and provider-specific fields before sending to an API."""
   return [
-      {k: v for k, v in m.items() if not k.startswith("_")} for m in messages
+      {
+          k: v
+          for k, v in m.items()
+          if not k.startswith("_")
+          and k not in ({"channel", "reasoning_content"} if GROQ_ENDPOINT else set())
+      }
+      for m in messages
   ]
 
 
@@ -911,6 +923,13 @@ class Agent:
       except openai.APIStatusError as exc:
         if exc.status_code == 400 and await self.remedy(str(exc), messages):
           continue
+        if (
+            GROQ_LOCAL_MODE
+            and GROQ_ENDPOINT
+            and exc.status_code == 413
+            and await self.recover_groq_tpm(str(exc), messages)
+        ):
+          continue
         if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
@@ -934,6 +953,36 @@ class Agent:
           f"model call failed ({str(failure)[:300]}); again in {wait}s"
       )
       await asyncio.sleep(wait)
+
+  async def recover_groq_tpm(
+      self, error: str, messages: list[dict[str, Any]]
+  ) -> bool:
+    """Reduces an oversized Groq request; ordinary rate limits use retries."""
+    match = GROQ_TPM_ERROR.search(error)
+    if not match:
+      return False
+    limit, requested = (int(value.replace(",", "")) for value in match.groups())
+    if requested <= limit:
+      return False
+    reduced = max(MIN_OUTPUT, self.max_output - (requested - limit) - 128)
+    if reduced < self.max_output:
+      self.output_ceiling = reduced
+      await self.session.log(
+          f"Groq TPM: reducing output limit from {self.max_output} to {reduced}"
+      )
+      return True
+
+    before = len(json.dumps(clean_messages(messages)))
+    await self.compact(messages, force=True)
+    if len(json.dumps(clean_messages(messages))) >= before:
+      self.cut_unread(messages)
+    if len(json.dumps(clean_messages(messages))) < before:
+      await self.session.log("Groq TPM: reduced conversation size before retry")
+      return True
+    await self.session.log(
+        "Groq TPM: request cannot be reduced further; use a higher-limit endpoint"
+    )
+    return False
 
   async def remedy(
       self, error: str, messages: list[dict[str, Any]]
@@ -1102,6 +1151,11 @@ class Agent:
           tool_choice=tool_choice,
           stream=True,
           stream_options={"include_usage": True},
+          **(
+              {"temperature": 1, "top_p": 1, "stop": None}
+              if GROQ_ENDPOINT
+              else {}
+          ),
           **self.effort,
           **{self.token_limit: self.max_output},
       )

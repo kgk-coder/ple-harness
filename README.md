@@ -45,6 +45,14 @@ Optional settings under `env:` in `submission.yaml`:
 | `COMPACT_AT_TOKENS` | `150000` | Prompt token threshold that triggers context compaction (this sample sets `90000` for gpt-oss's 131,072-token window; raise it when you switch to a model with a larger one) |
 | `REASONING_EFFORT` | the model's highest | Reasoning level sent with each call: `max` for Claude, GLM, GPT-6 and DeepSeek-V4, `high` for the others |
 
+For a **local-only** Groq test, set `GROQ_LOCAL_MODE: "1"` in the local
+entry's `env`, along with a lower `MAX_OUTPUT_TOKENS` (for example `2048`)
+and `COMPACT_AT_TOKENS` (for example `5500`). On a Groq TPM-size 413, the
+harness tries a smaller completion limit, then reduces conversation history.
+This cannot guarantee a request will fit, prevent ordinary rate limits, or fix
+judge errors. A local `openai-compatible` model declaration is not a
+competition submission configuration.
+
 ## Debugging on your host
 
 To run `serve.py` directly on your host outside Docker:
