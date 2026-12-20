@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import sys
@@ -166,6 +167,37 @@ GROQ_TPM_ERROR = re.compile(
     r"tokens per minute \(TPM\): Limit ([\d,]+), Requested ([\d,]+)",
     re.I,
 )
+GROQ_RETRY_HINT = re.compile(r"\btry again in (\d+(?:\.\d+)?)s\b", re.I)
+GROQ_PARSE_FAILED = re.compile(
+    r"Parsing failed\. The model generated output that could not be parsed",
+    re.I,
+)
+GROQ_TOOL_CHOICE_NONE = re.compile(
+    r"tool choice is none, but model called a tool",
+    re.I,
+)
+GROQ_UNKNOWN_TOOL = re.compile(
+    r"attempted to call tool '([a-zA-Z0-9_.-]{1,128})'"
+    r" which was not in request\.tools",
+    re.I,
+)
+
+
+def groq_retry_delay(error: openai.APIStatusError) -> int:
+  """Returns the largest valid Groq cooldown hint in whole seconds."""
+  match = GROQ_RETRY_HINT.search(str(error))
+  hints = (error.response.headers.get("Retry-After"), match[1] if match else None)
+  wait = 0
+  for hint in hints:
+    if hint is None:
+      continue
+    try:
+      seconds = float(hint)
+    except ValueError:
+      continue
+    if math.isfinite(seconds) and seconds > 0:
+      wait = max(wait, math.ceil(seconds))
+  return wait
 
 
 def parse_arguments(call: dict[str, Any]) -> dict[str, Any] | str:
@@ -907,11 +939,13 @@ class Agent:
     """Streams one model completion on `messages` with retries and recovery."""
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
+    invalid_output_retries = 0
     while True:
       try:
+        request_tools = [] if tool_choice == "none" else tools_list
         reply = await self.stream(
             messages,
-            tools_list,
+            request_tools,
             tool_choice,
             reserve,
             head=head if update_final else None,
@@ -921,6 +955,15 @@ class Agent:
         await self.record(reply, messages)
         return reply
       except openai.APIStatusError as exc:
+        if (
+            exc.status_code == 400
+            and invalid_output_retries < 2
+            and await self.recover_groq_output(
+                str(exc), messages, tools_list, tool_choice
+            )
+        ):
+          invalid_output_retries += 1
+          continue
         if exc.status_code == 400 and await self.remedy(str(exc), messages):
           continue
         if (
@@ -934,6 +977,14 @@ class Agent:
           raise
         failure = exc
       except StreamBadRequest as exc:
+        if (
+            invalid_output_retries < 2
+            and await self.recover_groq_output(
+                str(exc), messages, tools_list, tool_choice
+            )
+        ):
+          invalid_output_retries += 1
+          continue
         if await self.remedy(str(exc), messages):
           continue
         raise
@@ -942,6 +993,13 @@ class Agent:
       wait = next(waits, None)
       if wait is None:
         raise failure
+      if (
+          GROQ_LOCAL_MODE
+          and GROQ_ENDPOINT
+          and isinstance(failure, openai.APIStatusError)
+          and failure.status_code == 429
+      ):
+        wait = max(wait, groq_retry_delay(failure))
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(
@@ -953,6 +1011,84 @@ class Agent:
           f"model call failed ({str(failure)[:300]}); again in {wait}s"
       )
       await asyncio.sleep(wait)
+
+  async def recover_groq_output(
+      self,
+      error: str,
+      messages: list[dict[str, Any]],
+      tools_list: list[dict[str, Any]],
+      tool_choice: str,
+  ) -> bool:
+    """Retries Groq output rejected for invalid tool use or parse failure."""
+    if await self.recover_groq_tool(error, messages, tools_list, tool_choice):
+      return True
+    if (
+        not GROQ_LOCAL_MODE
+        or not GROQ_ENDPOINT
+        or not (
+            GROQ_PARSE_FAILED.search(error)
+            or GROQ_TOOL_CHOICE_NONE.search(error)
+        )
+    ):
+      return False
+    available = [
+        tool["function"]["name"]
+        for tool in tools_list
+        if tool.get("type") == "function" and tool.get("function", {}).get("name")
+    ]
+    tools_note = (
+        f" If calling a tool, use only: {', '.join(available)}, with one valid"
+        " JSON object as its arguments."
+        if available and tool_choice != "none"
+        else " Reply in plain text without calling tools."
+    )
+    messages.append({
+        "role": "user",
+        "content": (
+            "Your previous output could not be parsed or was rejected by the"
+            " model endpoint."
+            f"{tools_note} Continue the task."
+        ),
+    })
+    await self.session.log("Groq returned invalid output; retrying")
+    return True
+
+  async def recover_groq_tool(
+      self,
+      error: str,
+      messages: list[dict[str, Any]],
+      tools_list: list[dict[str, Any]],
+      tool_choice: str,
+  ) -> bool:
+    """Corrects a Groq-generated call to a tool not offered in this request."""
+    if not GROQ_LOCAL_MODE or not GROQ_ENDPOINT or tool_choice == "none":
+      return False
+    match = GROQ_UNKNOWN_TOOL.search(error)
+    if not match:
+      return False
+    name = match.group(1)
+    available = [
+        tool["function"]["name"]
+        for tool in tools_list
+        if tool.get("type") == "function" and tool.get("function", {}).get("name")
+    ]
+    if name in available or not available:
+      return False
+    guidance = (
+        " For MCP tools, use mcp_find and then mcp_call."
+        if "mcp_find" in available and "mcp_call" in available
+        else ""
+    )
+    messages.append({
+        "role": "user",
+        "content": (
+            f"The attempted tool {name!r} is not available. Only call tools"
+            f" offered in this request: {', '.join(available)}.{guidance}"
+            " Continue the task using available tools."
+        ),
+    })
+    await self.session.log(f"Groq rejected unavailable tool {name!r}; retrying")
+    return True
 
   async def recover_groq_tpm(
       self, error: str, messages: list[dict[str, Any]]
@@ -1147,8 +1283,11 @@ class Agent:
       stream = await client.chat.completions.create(
           model=MODEL,
           messages=marked(messages),
-          tools=tools_list,
-          tool_choice=tool_choice,
+          **(
+              {}
+              if GROQ_LOCAL_MODE and GROQ_ENDPOINT and tool_choice == "none"
+              else {"tools": tools_list, "tool_choice": tool_choice}
+          ),
           stream=True,
           stream_options={"include_usage": True},
           **(
@@ -1360,11 +1499,13 @@ class Agent:
       notes = await self.stream(
           messages[:cut]
           + [{"role": "user", "content": prompts.COMPACT_SUMMARY_PROMPT}],
-          self.registry.specs(read_only=not include_scratchpad),
+          [],
           "none",
           self.finish_margin,
       )
-    except (openai.APIError, StreamCut, asyncio.TimeoutError) as exc:
+    except (
+        openai.APIError, StreamBadRequest, StreamCut, asyncio.TimeoutError
+    ) as exc:
       await self.session.log(
           f"context: summary failed ({str(exc)[:200] or 'out of time'})"
       )

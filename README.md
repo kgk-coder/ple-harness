@@ -49,9 +49,18 @@ For a **local-only** Groq test, set `GROQ_LOCAL_MODE: "1"` in the local
 entry's `env`, along with a lower `MAX_OUTPUT_TOKENS` (for example `2048`)
 and `COMPACT_AT_TOKENS` (for example `5500`). On a Groq TPM-size 413, the
 harness tries a smaller completion limit, then reduces conversation history.
-This cannot guarantee a request will fit, prevent ordinary rate limits, or fix
-judge errors. A local `openai-compatible` model declaration is not a
+On HTTP 429, it waits at least as long as Groq's retry hint when available,
+without extending the task deadline or retry budget. This does not guarantee a
+request will fit or affect the separately configured judge. If Groq rejects a
+call to an unavailable tool, attempts a tool call when tools are disabled, or
+cannot parse model output, the harness gives corrective guidance and retries
+at most twice per model call. Repeated failures still stop the call. A local
+`openai-compatible` model declaration is not a
 competition submission configuration.
+Requests that disable tools omit tool definitions from the provider call.
+Local Groq Chat Completions requests also omit `tool_choice` for text-only
+turns. If a context summary is rejected, the harness logs it and keeps the
+unsummarized history rather than aborting the task.
 
 ## Debugging on your host
 

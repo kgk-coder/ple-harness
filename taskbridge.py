@@ -46,6 +46,7 @@ import secrets
 import signal
 import sys
 import time
+import traceback
 from typing import Any
 import urllib.parse
 
@@ -603,6 +604,7 @@ async def _session(ws: Any, handler: Any) -> None:
           file=sys.stderr,
           flush=True,
       )
+      traceback.print_exception(exc, file=sys.stderr)
       if session.final_message:
         # a summary written before the failure still reaches the graders, who
         # read the final message
