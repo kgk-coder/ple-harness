@@ -9,9 +9,9 @@ tests are acceptable. Never display or commit API keys.
 
 ### Repositories and configuration
 
-- Mac: `/Users/kganes43/google_ple/ple-harness`, last observed clean at commit
-  `8d18aec`. Its competition configuration declares
-  `google-cloud/gpt-oss-120b`.
+- Mac: `/Users/kganes43/google_ple/ple-harness` declared
+  `google-cloud/gpt-oss-120b` at commit `8d18aec`. See the current
+  [submission.yaml](./submission.yaml) for the competition model.
 - Windows `D:\ple-harness`: a separate clean checkout last observed at
   `8d18aec`; its competition configuration is unchanged.
 - Windows `D:\google_ple_exam\ple-harness`: a separate, dirty checkout last

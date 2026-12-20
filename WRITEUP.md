@@ -18,8 +18,9 @@ declared model; the auditor gets a separate conversation, not a second model.
 2. **Deterministic lint.** The linter scans candidate deliverables in the task
    container without a model call. It checks for structural defects such as
    malformed files, ZIP layout problems, and unresolved placeholders. It
-   infers candidate paths from the task and workspace; a clean scan does not
-   establish that every requirement was met.
+   infers candidate paths from the task and workspace, including container-
+   root paths such as `/filesystem/...`; a clean scan does not establish that
+   every requirement was met.
 3. **Fresh-context audit and repair.** The auditor sees the original task,
    the worker's proposed final summary, and the lint report, but not the
    worker's conversation history. It is prompted to spot-check calculations,

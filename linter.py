@@ -33,7 +33,7 @@ import taskbridge
 
 # Matches explicit deliverable-like file paths mentioned in task instructions.
 _PATH_RE = re.compile(
-    r"(?:`|\b)((?:/filesystem|/app|output|submission|[A-Za-z0-9_.-]+/)"
+    r"(?:`|(?<![A-Za-z0-9_./-]))((?:/filesystem/|/app/|output/|submission/|[A-Za-z0-9_.-]+/)"
     r"[A-Za-z0-9_./-]*\.(?:zip|ifc|dxf|xlsx|docx|pdf|csv|json|py|md|txt|html|xml))"
     r"(?:`|\b)"
 )
@@ -360,7 +360,7 @@ print("\n".join(out))
 
 
 def extract_referenced_paths(instruction: str, workdir: str) -> list[str]:
-  """Extracts candidate output file paths mentioned in `instruction`."""
+  """Extracts candidate output paths without stripping container-root prefixes."""
   found: list[str] = []
   for match in _PATH_RE.finditer(instruction or ""):
     raw = match.group(1).rstrip(".,;:)")
