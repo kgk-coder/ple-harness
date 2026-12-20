@@ -23,8 +23,8 @@ See the [architecture write-up](./WRITEUP.md#architecture) for the workflow and 
 - **Persistent `/tmp` Scratchpad (`save_notes` / `read_notes`)**: Stores governing-vs-superseded document rulings, unit conversions, and deliverable checklists in `/tmp/.ple_scratchpad/notes.md` (outside deliverable paths) and re-attaches them when older conversation turns are summarized.
 
 ### 2. Deterministic Linter + Fresh-Context Adversarial Auditor (`linter.py`, `serve.py`)
-- Before finalizing any substantive engineering run, `linter.py` runs a fast, 0-token read-only container check verifying target files, `.zip` archive structure, `.xlsx`/`.docx`/`.json`/`.ifc`/`.dxf`/`.py` parseability, fenced ````json` blocks, and absence of fatal placeholder values (`TBD`, `TBA`, `NaN`, `Inf`, `#REF!`).
-- Next, a **Fresh-Context Adversarial Auditor** starts with a clean conversation and read-only tools to independently check hard constraints, calculations, `constraint_register` authority hygiene (catching `SUPERSEDED`/cancelled citations), and MCP app state, returning `PASS` or actionable numbered fixes for up to `MAX_AUDIT_ROUNDS` rounds.
+- For eligible substantive runs with sufficient time, `linter.py` runs a 0-token container check on candidate files, `.zip` archive structure, `.xlsx`/`.docx`/`.json`/`.ifc`/`.dxf`/`.py` parseability, fenced ````json` blocks, and fatal placeholder values (`TBD`, `TBA`, `NaN`, `Inf`, `#REF!`). A failed or empty lint run is reported as a failure, not a clean result.
+- Next, a **Fresh-Context Adversarial Auditor** investigates the task's source evidence before seeing the worker's summary, then compares its findings with deliverables and MCP app state. It can return `PASS` or actionable findings for up to `MAX_AUDIT_ROUNDS` rounds; incomplete reviews are not reported as passes. Direct file-editing tools are disabled, while read-only use of shell and MCP tools relies on the auditor prompt.
 
 ## Configuring the model
 

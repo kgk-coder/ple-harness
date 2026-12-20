@@ -405,7 +405,11 @@ async def run_deliverable_lint(
   try:
     res = await session.exec(cmd, timeout_sec=limit)
   except taskbridge.TaskError as exc:
-    return f"Linter could not run: {exc}", False
-  report = (res.get("output") or "").strip() or "(empty lint output)"
+    return f"[FAIL] Linter could not run: {exc}", True
+  report = (res.get("output") or "").strip()
+  if not report:
+    report = "[FAIL] Linter returned no output."
+  if res.get("exit_code") != 0:
+    report = f"[FAIL] Linter exited with code {res.get('exit_code')}.\n{report}"
   has_fail = "[FAIL]" in report
   return report, has_fail

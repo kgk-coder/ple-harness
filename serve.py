@@ -14,9 +14,8 @@
 
 """Phased Engineering Studio + Adversarial QA/QC Auditor harness for PLE.
 
-Connects to `MODEL_BASE_URL` using `MODEL_API_KEY` and `MODEL_NAME` (by default
-`google-cloud/gpt-oss-120b`, while automatically enabling multimodal drawing
-inspection and 1M-context thresholds when run on Claude or Gemini models).
+Connects to `MODEL_BASE_URL` using `MODEL_API_KEY` and `MODEL_NAME`, while
+automatically enabling multimodal drawing inspection for supported models.
 
 Architecture:
 1. Worker Agent: Solves the engineering task using container tools (`bash`,
@@ -801,13 +800,24 @@ class Agent:
     left = self.session.time_left()
     # Keep enough time after the Auditor for the Worker to apply fixes.
     worker_fix_reserve = self.finish_margin + 180.0
-    verdict = ""
+    verdict = None
     if left is None or left >= worker_fix_reserve + 120.0:
       verdict = await self.run_auditor(
           lint_report, candidate_summary, reserve=worker_fix_reserve
       )
 
-    if not has_lint_fail and (not verdict.strip() or is_pass_verdict(verdict)):
+    if verdict is None:
+      await self.session.log(
+          f"qa/qc round {audit_round + 1}: auditor skipped (insufficient time)"
+      )
+      if not has_lint_fail:
+        return None
+    elif not verdict.strip():
+      verdict = (
+          "The independent audit did not produce a verdict. Recheck the"
+          " source evidence and all deliverables; report any unresolved gaps."
+      )
+    elif not has_lint_fail and is_pass_verdict(verdict):
       await self.session.log(f"qa/qc round {audit_round + 1}: PASS")
       return None
 
@@ -817,7 +827,7 @@ class Agent:
     return prompts.FIX_ROUND_TEMPLATE.format(
         lint_report=tools.clip(lint_report, 10000),
         audit_feedback=tools.clip(
-            verdict.strip()
+            (verdict or "").strip()
             or "Resolve all [FAIL] and [WARN] items in the lint report above.",
             12000,
         ),
@@ -826,7 +836,7 @@ class Agent:
   async def run_auditor(
       self, lint_report: str, candidate_summary: str, reserve: float
   ) -> str:
-    """Runs a fresh-context, read-only QA/QC Auditor conversation."""
+    """Investigates source evidence first, then reviews the candidate."""
     mcp_note = (
         ", plus task MCP read/inspection tools" if self.registry.mcp else ""
     )
@@ -840,63 +850,99 @@ class Agent:
         },
         {
             "role": "user",
-            "content": prompts.AUDITOR_USER_TEMPLATE.format(
+            "content": prompts.AUDITOR_SOURCE_TEMPLATE.format(
                 instruction=self.session.instruction,
-                lint_report=tools.clip(lint_report, 12000),
-                candidate_summary=tools.clip(candidate_summary, 12000),
             ),
         },
     ]
     audit_tools = self.registry.specs(read_only=True)
-
-    for _ in range(MAX_AUDIT_TURNS):
-      left = self.session.time_left()
-      if left is not None and left < reserve:
-        break
-      try:
-        reply = await self.complete(
+    source_tools = [
+        tool for tool in audit_tools
+        if tool.get("function", {}).get("name") != "read_notes"
+    ]
+    for phase in ("source", "review"):
+      phase_tools = source_tools if phase == "source" else audit_tools
+      if phase == "review":
+        audit_messages.append({
+            "role": "user",
+            "content": prompts.AUDITOR_REVIEW_TEMPLATE.format(
+                lint_report=tools.clip(lint_report, 12000),
+                candidate_summary=tools.clip(candidate_summary, 12000),
+            ),
+        })
+      phase_text = ""
+      tool_turns = 0
+      for _ in range(MAX_AUDIT_TURNS // 2):
+        left = self.session.time_left()
+        if left is not None and left < reserve:
+          break
+        try:
+          reply = await self.complete(
+              audit_messages,
+              phase_tools,
+              reserve=reserve,
+              update_final=False,
+          )
+        except (CutOff, OutOfTime, openai.OpenAIError) as exc:
+          await self.session.log(
+              f"auditor {phase} phase stopped early: {str(exc)[:200]}"
+          )
+          return ""
+        arguments = [parse_arguments(call) for call in reply.calls.values()]
+        if reply.text or reply.calls:
+          audit_messages.append(reply.message())
+        if not reply.calls:
+          phase_text = visible(reply.text)
+          break
+        tool_turns += 1
+        await self.execute_turn_calls(
+            list(reply.calls.values()),
+            arguments,
             audit_messages,
-            audit_tools,
-            reserve=reserve,
-            update_final=False,
+            hit_length=(reply.finish == "length"),
+            read_only=True,
         )
-      except (CutOff, OutOfTime, openai.OpenAIError) as exc:
-        await self.session.log(f"auditor stopped early: {str(exc)[:200]}")
-        return ""
-      arguments = [parse_arguments(call) for call in reply.calls.values()]
-      if reply.text or reply.calls:
-        audit_messages.append(reply.message())
-      if not reply.calls:
-        return visible(reply.text)
-      await self.execute_turn_calls(
-          list(reply.calls.values()),
-          arguments,
-          audit_messages,
-          hit_length=(reply.finish == "length"),
-          read_only=True,
-      )
-      if self.estimate_tokens_for(audit_messages) > self.compact_at():
-        await self.compact(audit_messages, include_scratchpad=False)
+        if self.estimate_tokens_for(audit_messages) > self.compact_at():
+          await self.compact(audit_messages, include_scratchpad=False)
 
-    # Ask for immediate verdict if Auditor used all its inspection turns.
-    audit_messages.append({
-        "role": "user",
-        "content": (
-            "Conclude your audit now without calling tools: reply PASS if all"
-            " deliverables hold, or give your numbered defect list."
-        ),
-    })
-    try:
-      reply = await self.complete(
-          audit_messages,
-          audit_tools,
-          tool_choice="none",
-          reserve=min(reserve, self.finish_margin + 60.0),
-          update_final=False,
-      )
-      return visible(reply.text)
-    except (CutOff, OutOfTime, openai.OpenAIError):
-      return ""
+      if not phase_text and tool_turns:
+        audit_messages.append({
+            "role": "user",
+            "content": (
+                "Conclude the source investigation now without tools. List"
+                " findings, source locations, and unresolved evidence gaps."
+                if phase == "source"
+                else "Conclude the review now without tools. Reply PASS only"
+                " if all applicable checks are verified; otherwise list"
+                " defects and unresolved checks."
+            ),
+        })
+        try:
+          reply = await self.complete(
+              audit_messages,
+              phase_tools,
+              tool_choice="none",
+              reserve=reserve,
+              update_final=False,
+          )
+        except (CutOff, OutOfTime, openai.OpenAIError) as exc:
+          await self.session.log(
+              f"auditor {phase} conclusion failed: {str(exc)[:200]}"
+          )
+          return ""
+        phase_text = visible(reply.text)
+        if phase_text:
+          audit_messages.append(reply.message())
+
+      if phase == "source" and (not phase_text or not tool_turns):
+        await self.session.log("auditor source investigation incomplete")
+        return ""
+      if phase == "review":
+        if not tool_turns:
+          await self.session.log("auditor candidate inspection incomplete")
+          return ""
+        return phase_text
+    return ""
 
   async def finish(self, why: str) -> str:
     """Prompts the Worker for a final summary without tools when time is up."""

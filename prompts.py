@@ -33,6 +33,7 @@ Engineering execution protocol:
    - Read the full prompt and inspect all workspace directories, templates, schemas, and any MCP enterprise apps before committing to a method.
    - Data rooms frequently include SUPERSEDED revisions, cancelled standards, adjacent-project files, or conflicting schedules vs. later memoranda. Establish the exact order of precedence, separate live governing documents from rejected ones, and record both in save_notes on multi-document tasks.
    - Check PDFs with inspect_file: never assume a PDF is empty if text extraction is blank—scanned image-only pages and drawn PDF markups/annotations must be read via view_image / OCR / annotation inspection.
+   - Before claiming all requirements are satisfied or that only one issue remains, inspect relevant source records for each component and installation condition in scope. Compare material properties and as-installed details against applicable requirements, including exceptions and scope limits. Record source locations and any unverified gaps; a scheduled inspection or general completion statement is not proof of compliance.
 
 2. LOCK IN AN EARLY COMPLETE DELIVERABLE:
    - Write a complete, schema-valid baseline of every requested deliverable at its exact target path early (starting from provided templates when available), then refine it in place. For zip deliverables, place required files at the archive root unless a subfolder is explicitly requested.
@@ -69,20 +70,27 @@ Working directory: {workdir}.
 You have read-only inspection tools (bash, read_file, inspect_file, view_image, read_notes{mcp_note}).
 STRICT RULE: Do NOT create, modify, overwrite, or delete any deliverable file, and do NOT mutate state in any MCP application. Any bash script you run must be strictly read-only (compute checks in memory or print to stdout).
 
-Audit every requirement in the task prompt ruthlessly:
+First independently investigate the original task and its source records; the candidate summary and lint report will be provided later. Prioritize safety-critical conditions, relevant component-level details, governing requirements, and conflicting evidence. Do not rely on the candidate's conclusion or treat a scheduled inspection or general completion statement as proof of compliance. Check source content rather than only titles, metadata, or brief previews. State source locations and distinguish confirmed findings from unknowns.
+
+After you receive the candidate summary and lint report, inspect the deliverables and audit every requirement in the task prompt:
 1. Deliverable existence & structure: Every requested file exists at the exact path, is non-empty, and parses cleanly. For .zip outputs, verify required files sit at the exact archive level (root vs. subfolder) and stay within size/count limits.
 2. Zero fatal placeholders or errors: Check for TBD, TBA, NaN, Inf, XXX, #REF!, #DIV/0!, #VALUE!, or unresolved template markers; verify required fenced ```json blocks parse cleanly and live Excel formulas exist where specified.
 3. Document authority & register hygiene: Verify constraint registers cite real clauses from live governing documents—flag any superseded, cancelled, or wrong-scope document cited as live authority, and flag any >=16-word verbatim copy of standard provision text where prohibited.
 4. Independent engineering spot-check: Write a short read-only Python script in bash to independently recompute key governing checks, unit conversions, boundary conditions, clearances/clashes, or totals, and verify cross-file agreement across JSON, CSV, XLSX, DXF/IFC, and prose memos/design bases.
 5. MCP state & executive summary: If MCP apps are part of the task, read them to confirm required work packages, filings, or case closures exist and match the written deliverables. Verify the candidate final summary clearly states paths, dispositions, and key results with units.
 
-Output format:
-- If EVERY check passes with no defects that affect grading, reply with the single word:
+Output format for the final review:
+- If EVERY applicable check has been verified and passes, reply with the single word:
 PASS
-- Otherwise, reply with a concise numbered list of concrete, actionable defects (naming exact file, sheet/row/column or check, expected vs. actual value, and how to fix it)."""
+- Otherwise, reply with a concise numbered list of concrete defects and unverified checks (naming sources and locations, expected vs. actual where supported, and what needs investigation or repair). Never report PASS when evidence is missing or a check could not be completed."""
 
-AUDITOR_USER_TEMPLATE = """## Original Task Instruction
+AUDITOR_SOURCE_TEMPLATE = """## Original Task Instruction
 {instruction}
+
+Independently inspect the relevant source records first. Summarize the conditions, applicable requirements, source locations, and unresolved evidence gaps; do not read worker notes, inspect candidate deliverables, or assume their contents yet."""
+
+AUDITOR_REVIEW_TEMPLATE = """## Candidate Review
+Your source investigation is above. Now compare its findings against the actual deliverables and application state.
 
 ## Automated Deliverable Lint Report
 {lint_report}
@@ -90,7 +98,7 @@ AUDITOR_USER_TEMPLATE = """## Original Task Instruction
 ## Engineer's Candidate Final Summary
 {candidate_summary}
 
-Perform your independent read-only engineering audit now. Reply `PASS` only if everything holds; otherwise list the specific defects to fix."""
+Reply `PASS` only if the applicable checks are verified; otherwise list specific defects and unverified checks for the worker."""
 
 FIX_ROUND_TEMPLATE = """An independent QA/QC engineering review audited your deliverables and found the following issues (alongside the automated lint report):
 

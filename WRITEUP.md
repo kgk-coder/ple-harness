@@ -21,15 +21,15 @@ declared model; the auditor gets a separate conversation, not a second model.
    infers candidate paths from the task and workspace, including container-
    root paths such as `/filesystem/...`; a clean scan does not establish that
    every requirement was met.
-3. **Fresh-context audit and repair.** The auditor sees the original task,
-   the worker's proposed final summary, and the lint report, but not the
-   worker's conversation history. It is prompted to spot-check calculations,
-   verify the cited authorities, and compare the written deliverables with
-   application state when relevant. Direct file-editing tools are disabled
-   during review; read-only use of shell and MCP tools is requested by the
-   prompt, not by a separate permission boundary. Findings go back to the
-   worker for repair. The default allows up to two repair rounds; short tasks
-   or insufficient time can skip review.
+3. **Fresh-context audit and repair.** The auditor first investigates the
+   task's source records without seeing the worker's summary. It then receives
+   the summary and lint report and compares them with the deliverables and,
+   where applicable, application state. It is prompted to identify unverified
+   checks rather than assume missing evidence means compliance. Direct
+   file-editing tools are disabled during review; read-only use of shell and
+   MCP tools is requested by the prompt, not by a separate permission
+   boundary. Findings go back to the worker for repair. The default allows up
+   to two repair rounds; short tasks or insufficient time can skip review.
 
 The [PLE WebSocket bridge](./taskbridge.py) handles evaluator communication.
 [The orchestrator](./serve.py) runs the workflow and returns the final summary;
