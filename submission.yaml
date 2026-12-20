@@ -13,14 +13,13 @@
 # limitations under the License.
 
 name: ple-harness
-model_api: google-cloud/gpt-oss-120b
+model_api: google-cloud/gemini-3.8-flash
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
 serve: /opt/harness/venv/bin/python {src}/serve.py
-# gpt-oss 120B has a 131,072-token context window: compact at 90,000 tokens to leave room for reasoning + output
-# (when switching model_api to a 1M-window model such as claude-opus-5-5 or gemini-4-argon, raise or remove COMPACT_AT_TOKENS)
 env:
+  # Keep the same compaction threshold as the local Gemini baseline.
   COMPACT_AT_TOKENS: "90000"
   FINISH_MARGIN_SEC: "360"
   MAX_AUDIT_ROUNDS: "2"
