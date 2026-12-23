@@ -35,15 +35,13 @@ tests are acceptable. Never display or commit API keys.
 
 ### Harness changes and validation
 
-- `serve.py` incorporates the Windows Groq compatibility edits and an
-  opt-in recovery path for Groq's request-too-large TPM 413: it lowers the
-  completion limit, then tries to compact conversation history. It reports
-  failure if it cannot reduce the request. This does not guarantee requests
-  fit, prevent ordinary rate limits, or fix the judge.
-- `tests/test_groq.py` contains six mock-only tests. They passed on both Mac
-  and WSL; `kit validate` also passed on the Mac. No successful real Groq
-  evaluation has yet verified the new recovery logic. The 5500/2048 limits
-  apply to the harness, not necessarily to judge requests.
+- `serve.py` retains the Windows Groq compatibility edits. Groq-specific
+  handling for TPM 413 errors and retry-delay hints has been removed; generic
+  transient-error retries remain in place.
+- `tests/test_groq.py` contains mock-only compatibility and regression tests;
+  they passed on both Mac and WSL. `kit validate` also passed on the Mac. No
+  successful real Groq evaluation has verified the compatibility edits. The
+  5500/2048 settings apply to the harness, not necessarily to judge requests.
 - The original auditor is not technically read-only: `bash` and task MCP tools
   can mutate state. Vision image transport, linter heuristics and error paths
   also need targeted verification before claiming production readiness.

@@ -258,6 +258,127 @@ if ext == ".zip":
             lines.append(f"  {i.filename} ({i.file_size} bytes)")
         if len(infos) > 150:
             lines.append(f"  ... ({len(infos) - 150} more entries)")
+        preview_exts = {
+            ".csv", ".dxf", ".html", ".htm", ".ifc", ".json", ".log",
+            ".md", ".py", ".tsv", ".txt", ".xml", ".yaml", ".yml",
+        }
+        max_member_bytes = 512 * 1024
+        max_preview_chars = 48000
+        previews = []
+
+        def append_preview(name, text):
+            text = text.strip()
+            if not text:
+                return
+            remaining = max_preview_chars - sum(len(item) for item in previews)
+            if remaining <= 0:
+                return
+            previews.append(f"\n--- {name} ---\n{text[:min(12000, remaining)]}")
+
+        for info in infos:
+            if info.is_dir() or info.file_size > max_member_bytes:
+                continue
+            member_ext = os.path.splitext(info.filename)[1].lower()
+            if member_ext not in preview_exts | {".docx", ".pdf", ".xlsx", ".xlsm"}:
+                continue
+            raw = zf.read(info)
+            if member_ext in preview_exts:
+                text = raw.decode("utf-8-sig", "replace")
+                if "\x00" not in text[:8192]:
+                    append_preview(info.filename, text)
+            elif member_ext == ".docx":
+                with zipfile.ZipFile(io.BytesIO(raw), "r") as docx:
+                    document = ET.fromstring(docx.read("word/document.xml"))
+                paragraphs = []
+                for paragraph in document.iter():
+                    if paragraph.tag.endswith("}p"):
+                        text = "".join(
+                            node.text or ""
+                            for node in paragraph.iter()
+                            if node.tag.endswith("}t")
+                        ).strip()
+                        if text:
+                            paragraphs.append(text)
+                append_preview(info.filename, "\n".join(paragraphs))
+            elif member_ext in (".xlsx", ".xlsm"):
+                with zipfile.ZipFile(io.BytesIO(raw), "r") as workbook:
+                    shared_strings = []
+                    if "xl/sharedStrings.xml" in workbook.namelist():
+                        shared_root = ET.fromstring(workbook.read("xl/sharedStrings.xml"))
+                        shared_strings = [
+                            "".join(
+                                node.text or ""
+                                for node in item.iter()
+                                if node.tag.endswith("}t")
+                            )
+                            for item in shared_root
+                        ]
+                    sheet_lines = []
+                    for sheet_name in sorted(
+                        name for name in workbook.namelist()
+                        if name.startswith("xl/worksheets/sheet") and name.endswith(".xml")
+                    ):
+                        sheet_root = ET.fromstring(workbook.read(sheet_name))
+                        sheet_lines.append(f"[{sheet_name}]")
+                        for cell in sheet_root.iter():
+                            if not cell.tag.endswith("}c"):
+                                continue
+                            ref = cell.attrib.get("r", "?")
+                            formula = next(
+                                (node.text for node in cell if node.tag.endswith("}f")),
+                                None,
+                            )
+                            value_node = next(
+                                (node for node in cell if node.tag.endswith("}v")),
+                                None,
+                            )
+                            value = value_node.text if value_node is not None else ""
+                            if cell.attrib.get("t") == "s" and value:
+                                try:
+                                    value = shared_strings[int(value)]
+                                except (ValueError, IndexError):
+                                    pass
+                            elif cell.attrib.get("t") == "inlineStr":
+                                value = "".join(
+                                    node.text or ""
+                                    for node in cell.iter()
+                                    if node.tag.endswith("}t")
+                                )
+                            if formula or value:
+                                detail = f"{ref}: {value}"
+                                if formula:
+                                    detail += f" [formula: {formula}]"
+                                sheet_lines.append(detail)
+                            if len(sheet_lines) >= 500:
+                                sheet_lines.append("[cell preview limit reached]")
+                                break
+                    append_preview(info.filename, "\n".join(sheet_lines))
+            elif member_ext == ".pdf":
+                try:
+                    import fitz
+                    pdf = fitz.open(stream=raw, filetype="pdf")
+                    pdf_text = "\n".join(
+                        f"[Page {index + 1}]\n{page.get_text('text')}"
+                        for index, page in enumerate(pdf)
+                    )
+                except ImportError:
+                    if shutil.which("pdftotext"):
+                        result = subprocess.run(
+                            ["pdftotext", "-layout", "-", "-"],
+                            input=raw, capture_output=True, timeout=30,
+                        )
+                        pdf_text = result.stdout.decode("utf-8", "replace")
+                    else:
+                        pdf_text = ""
+                append_preview(info.filename, pdf_text)
+        if previews:
+            lines.append("\nARCHIVE MEMBER CONTENT PREVIEWS:")
+            lines.extend(previews)
+        else:
+            lines.append(
+                "\nARCHIVE CONTENT NOT INSPECTED: no supported textual member "
+                "content could be extracted; inspect the relevant members directly."
+            )
         print("\n".join(lines))
 
 elif ext in (".xlsx", ".xlsm", ".xls"):

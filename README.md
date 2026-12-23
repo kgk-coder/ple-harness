@@ -24,7 +24,9 @@ See the [architecture write-up](./WRITEUP.md#architecture) for the workflow and 
 
 ### 2. Deterministic Linter + Fresh-Context Adversarial Auditor (`linter.py`, `serve.py`)
 - For eligible substantive runs with sufficient time, `linter.py` runs a 0-token container check on candidate files, `.zip` archive structure, `.xlsx`/`.docx`/`.json`/`.ifc`/`.dxf`/`.py` parseability, fenced ````json` blocks, and fatal placeholder values (`TBD`, `TBA`, `NaN`, `Inf`, `#REF!`). A failed or empty lint run is reported as a failure, not a clean result.
-- Next, a **Fresh-Context Adversarial Auditor** investigates the task's source evidence before seeing the worker's summary, then compares its findings with deliverables and MCP app state. It can return `PASS` or actionable findings for up to `MAX_AUDIT_ROUNDS` rounds; incomplete reviews are not reported as passes. Direct file-editing tools are disabled, while read-only use of shell and MCP tools relies on the auditor prompt.
+- Next, a **Fresh-Context Adversarial Auditor** builds a checklist from the task's source records before seeing the worker's summary. Candidate review retains the independent source tool results (subject to normal compaction) and compares each check with actual deliverables and MCP records. The review is prompted to verify decisive inputs against primary records, not just draft tables. Every check needs a status and a candidate evidence location; a bare `PASS`, missing checks, or unresolved findings cannot pass the audit. Findings go back to the worker for up to `MAX_AUDIT_ROUNDS` rounds. Direct file-editing tools are disabled, while read-only use of shell and MCP tools relies on the auditor prompt.
+- If the candidate summary contains recognizable file paths, an audit PASS requires a successful explicit file-inspection call on at least one of those paths. This is a minimum safeguard, not proof that every deliverable or its contents were fully reviewed; app-only tasks still rely on the auditor's review.
+- For readiness and compliance decisions, the worker records supported, contradicted, and unverified conditions in its scratchpad. The auditor is not given these notes. Its checks are independently generated, so even a complete audit checklist does not guarantee that the model found every issue or interpreted every rule correctly.
 
 ## Configuring the model
 
@@ -49,20 +51,17 @@ Optional settings under `env:` in `submission.yaml`:
 
 For a **local-only** Groq test, set `GROQ_LOCAL_MODE: "1"` in the local
 entry's `env`, along with a lower `MAX_OUTPUT_TOKENS` (for example `2048`)
-and `COMPACT_AT_TOKENS` (for example `5500`). On a Groq TPM-size 413, the
-harness tries a smaller completion limit, then reduces conversation history.
-On HTTP 429, it waits at least as long as Groq's retry hint when available,
-without extending the task deadline or retry budget. This does not guarantee a
-request will fit or affect the separately configured judge. If Groq rejects a
-call to an unavailable tool, attempts a tool call when tools are disabled, or
-cannot parse model output, the harness gives corrective guidance and retries
-at most twice per model call. Repeated failures still stop the call. A local
-`openai-compatible` model declaration is not a
-competition submission configuration.
-Requests that disable tools omit tool definitions from the provider call.
-Local Groq Chat Completions requests also omit `tool_choice` for text-only
-turns. If a context summary is rejected, the harness logs it and keeps the
-unsummarized history rather than aborting the task.
+and `COMPACT_AT_TOKENS` (for example `5500`). If Groq rejects a call to an
+unavailable tool, attempts a tool call when tools are disabled, or cannot parse
+model output, the harness gives corrective guidance and retries at most twice
+per model call. HTTP 429 responses use the standard retry schedule; the
+harness does not apply Groq-specific rate-limit or TPM recovery. Repeated
+failures still stop the call. A local `openai-compatible` model declaration is
+not a competition submission configuration.
+Chat Completions requests without tools omit both `tools` and `tool_choice`,
+including context summaries and forced audit conclusions. If a context
+summary is rejected, the harness logs it and keeps the unsummarized history
+rather than aborting the task.
 
 ## Debugging on your host
 

@@ -41,110 +41,28 @@ class GroqRecoveryTest(unittest.IsolatedAsyncioTestCase):
     self.agent.output_ceiling = 2000
     self.agent.max_output = 2000
 
-  async def test_rate_limit_waits_at_least_as_long_as_groq_requests(self):
+  async def test_http_429_uses_generic_retry_schedule(self):
     reply = serve.Reply()
     reply.finish = "stop"
-    for error, expected_wait in (
-        (rate_limit_error("Please try again in 48.6075s."), 49),
-        (rate_limit_error("Try again in 12s.", {"Retry-After": "35"}), 35),
-        (rate_limit_error("Rate limit reached.", {"Retry-After": "NaN"}), 5),
-    ):
-      with (
-          self.subTest(expected_wait=expected_wait),
-          patch.object(serve, "GROQ_LOCAL_MODE", True),
-          patch.object(serve, "GROQ_ENDPOINT", True),
-          patch.object(serve.asyncio, "sleep", new_callable=AsyncMock) as sleep,
-          patch.object(self.agent, "stream", side_effect=[error, reply]),
-          patch.object(self.agent, "record", new_callable=AsyncMock),
-      ):
-        self.assertIs(await self.agent.complete([], []), reply)
-        sleep.assert_awaited_once_with(expected_wait)
-
-  async def test_rate_limit_does_not_wait_past_task_reserve(self):
-    self.agent.session.time_left = lambda: 50
-    error = rate_limit_error("Please try again in 48.6075s.")
+    error = rate_limit_error(
+        "Please try again in 48.6075s.", {"Retry-After": "35"}
+    )
     with (
         patch.object(serve, "GROQ_LOCAL_MODE", True),
         patch.object(serve, "GROQ_ENDPOINT", True),
         patch.object(serve.asyncio, "sleep", new_callable=AsyncMock) as sleep,
-        patch.object(self.agent, "stream", side_effect=error) as stream,
-    ):
-      with self.assertRaises(serve.OutOfTime):
-        await self.agent.complete([], [], reserve=10)
-      sleep.assert_not_awaited()
-      self.assertEqual(stream.await_count, 1)
-
-  async def test_retries_oversized_request_with_smaller_completion(self):
-    reply = serve.Reply()
-    reply.finish = "stop"
-    outputs = []
-
-    async def stream(*args, **kwargs):
-      self.agent.max_output = self.agent.output_limit()
-      outputs.append(self.agent.max_output)
-      if len(outputs) == 1:
-        raise tpm_error()
-      return reply
-
-    with (
-        patch.object(serve, "GROQ_LOCAL_MODE", True),
-        patch.object(serve, "GROQ_ENDPOINT", True),
-        patch.object(self.agent, "stream", side_effect=stream),
+        patch.object(self.agent, "stream", side_effect=[error, reply]),
         patch.object(self.agent, "record", new_callable=AsyncMock),
     ):
       self.assertIs(await self.agent.complete([], []), reply)
-    self.assertEqual(outputs, [2000, 1096])
+      sleep.assert_awaited_once_with(5)
 
-  async def test_trims_unread_tool_result_when_output_at_minimum(self):
-    self.agent.max_output = serve.MIN_OUTPUT
-    self.agent.output_ceiling = serve.MIN_OUTPUT
-    messages = [
-        {"role": "assistant", "content": "Reading"},
-        {"role": "tool", "content": "x" * 4000, "tool_call_id": "call"},
-    ]
-    self.assertTrue(await self.agent.recover_groq_tpm(str(tpm_error()), messages))
-    self.assertLess(len(messages[-1]["content"]), 4000)
-
-  async def test_repeated_oversize_errors_eventually_trim_input(self):
-    messages = [
-        {"role": "assistant", "content": "Reading"},
-        {"role": "tool", "content": "x" * 4000, "tool_call_id": "call"},
-    ]
-    reply = serve.Reply()
-    reply.finish = "stop"
-    outputs = []
-
-    async def stream(*args, **kwargs):
-      self.agent.max_output = self.agent.output_limit()
-      outputs.append(self.agent.max_output)
-      if len(outputs) < 4:
-        raise tpm_error()
-      return reply
-
+  async def test_oversized_tpm_request_is_not_special_cased(self):
     with (
         patch.object(serve, "GROQ_LOCAL_MODE", True),
         patch.object(serve, "GROQ_ENDPOINT", True),
-        patch.object(self.agent, "stream", side_effect=stream),
-        patch.object(self.agent, "record", new_callable=AsyncMock),
+        patch.object(self.agent, "stream", side_effect=tpm_error()) as stream,
     ):
-      self.assertIs(await self.agent.complete(messages, []), reply)
-    self.assertEqual(outputs, [2000, 1096, 1024, 1024])
-    self.assertLess(len(messages[-1]["content"]), 4000)
-
-  async def test_unreducible_or_unrelated_error_is_not_retried(self):
-    self.agent.max_output = serve.MIN_OUTPUT
-    self.agent.output_ceiling = serve.MIN_OUTPUT
-    messages = [{"role": "user", "content": "short task"}]
-    self.assertFalse(await self.agent.recover_groq_tpm(str(tpm_error()), messages))
-    self.assertFalse(await self.agent.recover_groq_tpm("unrelated 413", messages))
-
-  async def test_413_propagates_when_mode_is_disabled(self):
-    with (
-        patch.object(serve, "GROQ_LOCAL_MODE", False),
-        patch.object(serve, "GROQ_ENDPOINT", True),
-        patch.object(self.agent, "stream", new_callable=AsyncMock) as stream,
-    ):
-      stream.side_effect = tpm_error()
       with self.assertRaises(openai.APIStatusError):
         await self.agent.complete([], [])
       self.assertEqual(stream.await_count, 1)
@@ -356,6 +274,30 @@ class GroqRecoveryTest(unittest.IsolatedAsyncioTestCase):
     self.agent.session.log.assert_awaited_once_with(
         "context: summary failed (Tool choice is none, but model called a tool)"
     )
+
+  async def test_responses_text_only_request_omits_tool_fields(self):
+    async def events():
+      yield SimpleNamespace(type="response.output_text.delta", delta="ok")
+      yield SimpleNamespace(
+          type="response.completed",
+          response=SimpleNamespace(
+              status="completed", usage=None, output=[], incomplete_details=None
+          ),
+      )
+
+    specs = [{"type": "function", "function": {"name": "bash"}}]
+    with patch.object(
+        serve.client.responses,
+        "create",
+        new_callable=AsyncMock,
+        return_value=events(),
+    ) as create:
+      reply = serve.Reply()
+      await self.agent.respond(reply, [], specs, "none")
+    create.assert_awaited_once()
+    self.assertNotIn("tools", create.await_args.kwargs)
+    self.assertNotIn("tool_choice", create.await_args.kwargs)
+    self.assertEqual(reply.finish, "stop")
 
   def test_provider_fields_are_removed_only_for_groq(self):
     messages = [{"role": "assistant", "content": "ok", "reasoning_content": "r"}]

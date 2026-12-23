@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import math
 import os
 import re
 import sys
@@ -162,11 +161,6 @@ client = openai.AsyncOpenAI(
 )
 GROQ_ENDPOINT = "api.groq.com" in os.environ.get("MODEL_BASE_URL", "").lower()
 GROQ_LOCAL_MODE = os.environ.get("GROQ_LOCAL_MODE") == "1"
-GROQ_TPM_ERROR = re.compile(
-    r"tokens per minute \(TPM\): Limit ([\d,]+), Requested ([\d,]+)",
-    re.I,
-)
-GROQ_RETRY_HINT = re.compile(r"\btry again in (\d+(?:\.\d+)?)s\b", re.I)
 GROQ_PARSE_FAILED = re.compile(
     r"Parsing failed\. The model generated output that could not be parsed",
     re.I,
@@ -180,23 +174,6 @@ GROQ_UNKNOWN_TOOL = re.compile(
     r" which was not in request\.tools",
     re.I,
 )
-
-
-def groq_retry_delay(error: openai.APIStatusError) -> int:
-  """Returns the largest valid Groq cooldown hint in whole seconds."""
-  match = GROQ_RETRY_HINT.search(str(error))
-  hints = (error.response.headers.get("Retry-After"), match[1] if match else None)
-  wait = 0
-  for hint in hints:
-    if hint is None:
-      continue
-    try:
-      seconds = float(hint)
-    except ValueError:
-      continue
-    if math.isfinite(seconds) and seconds > 0:
-      wait = max(wait, math.ceil(seconds))
-  return wait
 
 
 def parse_arguments(call: dict[str, Any]) -> dict[str, Any] | str:
@@ -232,6 +209,102 @@ def is_pass_verdict(text: str) -> bool:
   """Returns True if `text` is an unambiguous Auditor `PASS` verdict."""
   cleaned = re.sub(r"[`*_.\s]+", "", visible(text)).upper()
   return cleaned == "PASS"
+
+
+def parse_audit_json(text: str) -> Any:
+  fenced = re.fullmatch(r"```(?:json)?[ \t]*\n(.*?)\n```", text, re.I | re.S)
+  return json.loads(fenced[1] if fenced else text)
+
+
+def audit_source_checks(text: str) -> list[dict[str, Any]]:
+  """Reads independently identified checks before the candidate is revealed."""
+  raw = parse_audit_json(text)
+  if not isinstance(raw, list) or not raw:
+    raise ValueError("expected a nonempty array of source checks")
+  fields = ("check", "source", "observation")
+  checks = []
+  for index, row in enumerate(raw, 1):
+    if not isinstance(row, dict) or not all(
+        isinstance(row.get(key), str) and row[key].strip() for key in fields
+    ):
+      raise ValueError(f"source check {index} needs a check, source, and observation")
+    check: dict[str, Any] = {key: row[key].strip() for key in fields}
+    conflicts = row.get("conflicts", [])
+    if conflicts is None:
+      conflicts = []
+    if not isinstance(conflicts, list) or not all(
+        isinstance(item, str) for item in conflicts
+    ):
+      raise ValueError(f"source check {index} conflicts must be an array of strings")
+    conflicts = [item.strip() for item in conflicts if item.strip()]
+    if conflicts:
+      check["conflicts"] = conflicts
+    checks.append(check)
+  return checks
+
+
+def audit_review_findings(text: str, checks: list[dict[str, Any]]) -> list[str]:
+  """Returns defects and uncovered checks; only a complete review can pass."""
+  raw = parse_audit_json(text)
+  if (
+      not isinstance(raw, dict)
+      or not isinstance(raw.get("checks"), list)
+      or not isinstance(raw.get("findings"), list)
+      or not all(isinstance(item, str) and item.strip() for item in raw["findings"])
+  ):
+    raise ValueError("expected a review object with checks and findings arrays")
+  reviewed = {}
+  for row in raw["checks"]:
+    index = row.get("id") if isinstance(row, dict) else None
+    if (
+        not isinstance(index, int)
+        or isinstance(index, bool)
+        or not 1 <= index <= len(checks)
+    ):
+      raise ValueError("review contains an unknown check ID")
+    if index in reviewed:
+      raise ValueError(f"review repeats check {index}")
+    if (
+        row.get("status") not in ("verified", "defect", "unverified")
+        or not all(
+            isinstance(row.get(key), str) and row[key].strip()
+            for key in ("location", "evidence")
+        )
+    ):
+      raise ValueError(f"review of check {index} needs a status, location, and evidence")
+    resolution = row.get("resolution", "")
+    if resolution is not None and not isinstance(resolution, str):
+      raise ValueError(f"review of check {index} resolution must be a string")
+    reviewed[index] = row
+
+  findings = [item.strip() for item in raw["findings"]]
+  for index, check in enumerate(checks, 1):
+    row = reviewed.get(index)
+    conflicts = check.get("conflicts") or []
+    resolution = (row or {}).get("resolution") or ""
+    if row is not None and row["status"] == "verified":
+      if not conflicts or resolution.strip():
+        continue
+      detail = (
+          f'Unresolved source conflict at {row["location"]}: the review did'
+          " not state which value governs under the requirement's definition"
+          " and why the competing values do not."
+      )
+    elif row is None:
+      detail = "Audit did not address this check."
+    else:
+      detail = f'{row["status"].capitalize()} at {row["location"]}: {row["evidence"]}'
+    if conflicts:
+      detail += (
+          " Competing source values: " + "; ".join(conflicts) + ". Apply the"
+          " governing definition to the primary as-built/as-run record and state"
+          " in the deliverable which value governs and why the others do not."
+      )
+    findings.append(
+        f'{check["check"]} (source: {check["source"]}): {detail} '
+        f'Source observation: {check["observation"]}'
+    )
+  return findings
 
 
 def clean_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -852,26 +925,36 @@ class Agent:
             "role": "user",
             "content": prompts.AUDITOR_SOURCE_TEMPLATE.format(
                 instruction=self.session.instruction,
+                format_instructions=prompts.AUDITOR_SOURCE_FORMAT,
             ),
         },
     ]
-    audit_tools = self.registry.specs(read_only=True)
-    source_tools = [
-        tool for tool in audit_tools
+    audit_tools = [
+        tool for tool in self.registry.specs(read_only=True)
         if tool.get("function", {}).get("name") != "read_notes"
     ]
+    candidate_paths = set(
+        linter.extract_referenced_paths(candidate_summary, self.session.workdir)
+    )
+    checks: list[dict[str, Any]] = []
     for phase in ("source", "review"):
-      phase_tools = source_tools if phase == "source" else audit_tools
       if phase == "review":
         audit_messages.append({
             "role": "user",
             "content": prompts.AUDITOR_REVIEW_TEMPLATE.format(
+                instruction=self.session.instruction,
+                source_checks=json.dumps(
+                    [{"id": index, **check} for index, check in enumerate(checks, 1)],
+                    ensure_ascii=False,
+                ),
                 lint_report=tools.clip(lint_report, 12000),
                 candidate_summary=tools.clip(candidate_summary, 12000),
+                format_instructions=prompts.AUDITOR_REVIEW_FORMAT,
             ),
         })
       phase_text = ""
       tool_turns = 0
+      candidate_inspected = False
       for _ in range(MAX_AUDIT_TURNS // 2):
         left = self.session.time_left()
         if left is not None and left < reserve:
@@ -879,7 +962,7 @@ class Agent:
         try:
           reply = await self.complete(
               audit_messages,
-              phase_tools,
+              audit_tools,
               reserve=reserve,
               update_final=False,
           )
@@ -892,9 +975,11 @@ class Agent:
         if reply.text or reply.calls:
           audit_messages.append(reply.message())
         if not reply.calls:
-          phase_text = visible(reply.text)
+          if reply.finish not in ("length", "content_filter"):
+            phase_text = visible(reply.text)
           break
         tool_turns += 1
+        result_start = len(audit_messages)
         await self.execute_turn_calls(
             list(reply.calls.values()),
             arguments,
@@ -902,25 +987,49 @@ class Agent:
             hit_length=(reply.finish == "length"),
             read_only=True,
         )
+        if phase == "review" and candidate_paths:
+          results = {
+              msg["tool_call_id"]: msg.get("content", "")
+              for msg in audit_messages[result_start:]
+              if msg.get("role") == "tool"
+          }
+          for call, args in zip(reply.calls.values(), arguments):
+            if (
+                call["name"] not in ("read_file", "inspect_file", "view_image")
+                or not isinstance(args, dict)
+                or not isinstance(args.get("path"), str)
+                or self.registry.resolve(args["path"]) not in candidate_paths
+            ):
+              continue
+            result = results.get(call["id"], "")
+            archive_contents_inspected = (
+                not args["path"].lower().endswith(".zip")
+                or "ARCHIVE MEMBER CONTENT PREVIEWS:" in result
+            )
+            if (
+                isinstance(result, str)
+                and result.strip()
+                and not result.lower().startswith(("error:", "(no output", "(empty file)"))
+                and "\nerror:" not in result.lower()
+                and archive_contents_inspected
+            ):
+              candidate_inspected = True
         if self.estimate_tokens_for(audit_messages) > self.compact_at():
-          await self.compact(audit_messages, include_scratchpad=False)
+          await self.compact(audit_messages)
 
       if not phase_text and tool_turns:
         audit_messages.append({
             "role": "user",
             "content": (
-                "Conclude the source investigation now without tools. List"
-                " findings, source locations, and unresolved evidence gaps."
+                prompts.AUDITOR_SOURCE_CONCLUSION
                 if phase == "source"
-                else "Conclude the review now without tools. Reply PASS only"
-                " if all applicable checks are verified; otherwise list"
-                " defects and unresolved checks."
+                else prompts.AUDITOR_REVIEW_CONCLUSION
             ),
         })
         try:
           reply = await self.complete(
               audit_messages,
-              phase_tools,
+              [],
               tool_choice="none",
               reserve=reserve,
               update_final=False,
@@ -930,18 +1039,36 @@ class Agent:
               f"auditor {phase} conclusion failed: {str(exc)[:200]}"
           )
           return ""
-        phase_text = visible(reply.text)
-        if phase_text:
-          audit_messages.append(reply.message())
+        if not reply.calls and reply.finish not in ("length", "content_filter"):
+          phase_text = visible(reply.text)
 
-      if phase == "source" and (not phase_text or not tool_turns):
-        await self.session.log("auditor source investigation incomplete")
-        return ""
-      if phase == "review":
-        if not tool_turns:
+      if phase == "source":
+        if not phase_text or not tool_turns:
+          await self.session.log("auditor source investigation incomplete")
+          return ""
+        try:
+          checks = audit_source_checks(phase_text)
+        except ValueError as exc:
+          await self.session.log(f"auditor source checklist invalid: {exc}")
+          return ""
+        await self.session.log(f"auditor source checklist: {len(checks)} checks")
+      else:
+        if not tool_turns or not phase_text:
           await self.session.log("auditor candidate inspection incomplete")
           return ""
-        return phase_text
+        try:
+          findings = audit_review_findings(phase_text, checks)
+        except ValueError as exc:
+          await self.session.log(f"auditor candidate checklist invalid: {exc}")
+          return ""
+        if findings:
+          return "\n".join(f"{n}. {item}" for n, item in enumerate(findings, 1))
+        if candidate_paths and not candidate_inspected:
+          await self.session.log(
+              "auditor candidate inspection incomplete: no declared file inspected"
+          )
+          return ""
+        return "PASS"
     return ""
 
   async def finish(self, why: str) -> str:
@@ -1012,13 +1139,6 @@ class Agent:
           continue
         if exc.status_code == 400 and await self.remedy(str(exc), messages):
           continue
-        if (
-            GROQ_LOCAL_MODE
-            and GROQ_ENDPOINT
-            and exc.status_code == 413
-            and await self.recover_groq_tpm(str(exc), messages)
-        ):
-          continue
         if not (exc.status_code in (408, 409, 429) or exc.status_code >= 500):
           raise
         failure = exc
@@ -1039,13 +1159,6 @@ class Agent:
       wait = next(waits, None)
       if wait is None:
         raise failure
-      if (
-          GROQ_LOCAL_MODE
-          and GROQ_ENDPOINT
-          and isinstance(failure, openai.APIStatusError)
-          and failure.status_code == 429
-      ):
-        wait = max(wait, groq_retry_delay(failure))
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(
@@ -1135,36 +1248,6 @@ class Agent:
     })
     await self.session.log(f"Groq rejected unavailable tool {name!r}; retrying")
     return True
-
-  async def recover_groq_tpm(
-      self, error: str, messages: list[dict[str, Any]]
-  ) -> bool:
-    """Reduces an oversized Groq request; ordinary rate limits use retries."""
-    match = GROQ_TPM_ERROR.search(error)
-    if not match:
-      return False
-    limit, requested = (int(value.replace(",", "")) for value in match.groups())
-    if requested <= limit:
-      return False
-    reduced = max(MIN_OUTPUT, self.max_output - (requested - limit) - 128)
-    if reduced < self.max_output:
-      self.output_ceiling = reduced
-      await self.session.log(
-          f"Groq TPM: reducing output limit from {self.max_output} to {reduced}"
-      )
-      return True
-
-    before = len(json.dumps(clean_messages(messages)))
-    await self.compact(messages, force=True)
-    if len(json.dumps(clean_messages(messages))) >= before:
-      self.cut_unread(messages)
-    if len(json.dumps(clean_messages(messages))) < before:
-      await self.session.log("Groq TPM: reduced conversation size before retry")
-      return True
-    await self.session.log(
-        "Groq TPM: request cannot be reduced further; use a higher-limit endpoint"
-    )
-    return False
 
   async def remedy(
       self, error: str, messages: list[dict[str, Any]]
@@ -1330,9 +1413,9 @@ class Agent:
           model=MODEL,
           messages=marked(messages),
           **(
-              {}
-              if GROQ_LOCAL_MODE and GROQ_ENDPOINT and tool_choice == "none"
-              else {"tools": tools_list, "tool_choice": tool_choice}
+              {"tools": tools_list, "tool_choice": tool_choice}
+              if tools_list and tool_choice != "none"
+              else {}
           ),
           stream=True,
           stream_options={"include_usage": True},
@@ -1398,11 +1481,17 @@ class Agent:
     stream = await client.responses.create(
         model=MODEL,
         input=response_input(messages),
-        tools=[
-            {"type": "function", **t["function"], "strict": False}
-            for t in tools_list
-        ],
-        tool_choice=tool_choice,
+        **(
+            {
+                "tools": [
+                    {"type": "function", **t["function"], "strict": False}
+                    for t in tools_list
+                ],
+                "tool_choice": tool_choice,
+            }
+            if tools_list and tool_choice != "none"
+            else {}
+        ),
         stream=True,
         store=False,
         include=["reasoning.encrypted_content"],
@@ -1485,7 +1574,6 @@ class Agent:
       self,
       messages: list[dict[str, Any]],
       force: bool = False,
-      include_scratchpad: bool = True,
   ) -> bool:
     """Compacts `messages`, evicting old images/tool outputs and preserving notes."""
     unread = {id(m) for m in self.unread_for(messages)}
@@ -1566,7 +1654,7 @@ class Agent:
       text += "\n[notes truncated at output limit]"
 
     scratchpad_block = ""
-    if include_scratchpad:
+    if messages is self.messages:
       saved = await self.registry.read_notes()
       if saved and not saved.startswith("(no engineering notes"):
         scratchpad_block = (
