@@ -41,6 +41,103 @@ class GroqRecoveryTest(unittest.IsolatedAsyncioTestCase):
     self.agent.output_ceiling = 2000
     self.agent.max_output = 2000
 
+  async def test_configured_max_tokens_is_sent_to_chat_endpoint(self):
+    async def events():
+      yield SimpleNamespace(
+          usage=None,
+          choices=[SimpleNamespace(
+              delta=SimpleNamespace(
+                  content="ok", reasoning_content=None, reasoning=None,
+                  tool_calls=None, model_extra=None,
+              ),
+              finish_reason="stop",
+          )],
+      )
+
+    with patch.dict("os.environ", {"OUTPUT_TOKEN_PARAMETER": "max_tokens"}):
+      agent = serve.Agent(self.agent.session)
+    agent.output_ceiling = 2000
+    with patch.object(
+        serve.client.chat.completions, "create",
+        new_callable=AsyncMock, return_value=events()
+    ) as create:
+      reply = await agent.stream([], [], "auto", reserve=0)
+    self.assertEqual(reply.text, "ok")
+    self.assertEqual(create.await_args.kwargs["max_tokens"], 2000)
+    self.assertNotIn("max_completion_tokens", create.await_args.kwargs)
+    with patch.dict("os.environ", {"OUTPUT_TOKEN_PARAMETER": "invalid"}):
+      with self.assertRaisesRegex(ValueError, "OUTPUT_TOKEN_PARAMETER"):
+        serve.Agent(self.agent.session)
+
+  async def test_stream_disconnect_retries_are_bounded_only_when_configured(self):
+    self.assertIsNone(self.agent.max_stream_retries)
+    self.agent.max_stream_retries = 1
+    with (
+        patch.object(self.agent, "stream", side_effect=serve.StreamCut("interrupted")) as stream,
+        patch.object(serve.asyncio, "sleep", new_callable=AsyncMock) as sleep,
+    ):
+      with self.assertRaisesRegex(serve.StreamCut, "interrupted"):
+        await self.agent.complete([], [])
+    self.assertEqual(stream.await_count, 2)
+    sleep.assert_awaited_once_with(5)
+    self.agent.session.log.assert_any_await("model stream retry limit reached (1)")
+
+  async def test_idle_stream_is_cut_and_retried_when_configured(self):
+    def chunk(content, finish=None):
+      return SimpleNamespace(
+          usage=None,
+          choices=[SimpleNamespace(
+              delta=SimpleNamespace(
+                  content=content, reasoning_content=None, reasoning=None,
+                  tool_calls=None, model_extra=None,
+              ),
+              finish_reason=finish,
+          )],
+      )
+
+    class Events:
+      def __init__(self, delays):
+        self.delays = list(delays)
+        self.close = AsyncMock()
+
+      def __aiter__(self):
+        return self
+
+      async def __anext__(self):
+        if not self.delays:
+          raise StopAsyncIteration
+        delay = self.delays.pop(0)
+        await serve.asyncio.sleep(delay)
+        return chunk("x", "stop" if not self.delays else None)
+
+    with patch.dict("os.environ", {"MODEL_STREAM_IDLE_TIMEOUT_SEC": "0.05"}):
+      agent = serve.Agent(self.agent.session)
+    agent.output_ceiling = 2000
+    stalled = Events([0, 1.0])
+    # Steady chunks each under the idle limit pass even when the total is longer.
+    steady = Events([0.03] * 4)
+    with patch.object(
+        serve.client.chat.completions, "create",
+        new_callable=AsyncMock, side_effect=[stalled, steady],
+    ) as create:
+      with self.assertRaisesRegex(serve.StreamCut, "no data from the model for 0.05s"):
+        await agent.stream([], [], "auto", reserve=0)
+      stalled.close.assert_awaited_once()
+      reply = await agent.stream([], [], "auto", reserve=0)
+    self.assertEqual((reply.text, reply.finish), ("xxxx", "stop"))
+    self.assertEqual(create.await_count, 2)
+
+    async def slow_headers(*args, **kwargs):
+      await serve.asyncio.sleep(1.0)
+
+    with patch.object(serve.client.chat.completions, "create", side_effect=slow_headers):
+      with self.assertRaises(serve.StreamCut):
+        await agent.stream([], [], "auto", reserve=0)
+
+    self.assertEqual(self.agent.stream_idle_timeout, 0)
+    with patch.dict("os.environ", {"MODEL_STREAM_IDLE_TIMEOUT_SEC": "-1"}):
+      with self.assertRaisesRegex(ValueError, "MODEL_STREAM_IDLE_TIMEOUT_SEC"):
+        serve.Agent(self.agent.session)
   async def test_http_429_uses_generic_retry_schedule(self):
     reply = serve.Reply()
     reply.finish = "stop"

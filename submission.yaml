@@ -19,7 +19,16 @@ install: >-
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
 serve: /opt/harness/venv/bin/python {src}/serve.py
 env:
-  # Keep the same compaction threshold as the local Gemini baseline.
   COMPACT_AT_TOKENS: "90000"
   FINISH_MARGIN_SEC: "360"
   MAX_AUDIT_ROUNDS: "2"
+  CHECK_OUTPUT_CHANGES: "1"
+  VISION_ENABLED: "1"
+  OUTPUT_TOKEN_PARAMETER: "max_tokens"
+  MAX_OUTPUT_TOKENS: "16000"
+  MAX_RECOVERY_OUTPUT_TOKENS: "32000"
+  RECOVERY_REASONING_EFFORT: "low"
+  MAX_STREAM_RETRIES: "1"
+  STREAM_FAILURE_RECOVERIES: "2"
+  MODEL_STREAM_IDLE_TIMEOUT_SEC: "180"
+  OUTPUT_CHECK_EVERY_TOOL_TURNS: "8"

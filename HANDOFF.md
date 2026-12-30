@@ -1,5 +1,77 @@
 # PLE Harness Handoff
 
+## Pending follow-up — 2026-12-27
+
+The user stopped the evaluation and asked to apply general harness fixes. Do
+not restart evaluations on their behalf. The current local development
+setup uses DeepSeek as worker and Qwen as judge; `submission.yaml` is temporary.
+Do not inspect graders or hidden reference files. Preserve uncommitted changes
+and add focused tests for verified fixes.
+
+- [x] Accept one unambiguous auditor JSON document, retain schema checks, and
+  allow one tool-free conclusion attempt for missing/invalid output after tool
+  use. This addresses a failure mode; the exact prior replies were not verified.
+- [x] Both QA rounds for data-hall routing offset and heat rejection built
+  source checklists but failed to complete their candidate reviews. The
+  harness now limits the tool-free recovery for large reviews to six checks,
+  hard gates first, and passes unreviewed source checks back to the worker.
+  Worker and auditor prompts distinguish export measurements from builder
+  self-checks and require checking the applicable statistic and explicit gates.
+- [ ] Validate the focused audit recovery and export checks on a future live
+  run. Previous scores do not measure these changes.
+- [x] Improve timeout feedback and long-job polling guidance. On the
+  heat-rejection task the worker ran `sleep 200; tail ...` with the default
+  120-second command timeout, so the tail could not run. Do not treat every
+  long gap as a proven timeout.
+- [x] Resource-aware parallelism: at task start `tools.detect_resources` reads
+  the container's processor count and cgroup v1/v2 CPU quota and memory limit,
+  and the worker's system message states the usable CPUs, a matching
+  process-pool size, the memory limit, and `OMP_NUM_THREADS`. Nothing is
+  hardcoded, and no hint is given if the probe fails. Unit-tested with the
+  values observed in the heat-rejection container; not yet confirmed in a live
+  task, and no speedup has been measured yet.
+- [x] Fix the pilot's output-path mismatch: the linter now shares the guard's
+  expected-path detection, and that detection scans past the first paragraph.
+  The auditor also prefers expected paths to those in the worker summary.
+- [x] Recovery reasoning effort now reverts after three successful tool turns
+  and can switch again if a later reply exhausts the allowance at the cap.
+- [x] Harness hardening (2026-12-27): batched candidate-review conclusions
+  (eight IDs per batch, merged); `save_gates` hard-gate ledger re-attached after
+  compaction and shown in fix rounds and to the reviewer; guidance for
+  independent verification scripts; PDF and IFC placement-span lint checks; one
+  final lint pass after the last audit round; draft checkpoint at about 40% of
+  the time budget; consolidated worker prompt. Unit-tested only; validate on a
+  live run (look for `auditor candidate batch`, `draft checkpoint`,
+  `final lint summary`, and `save_gates` calls in the harness log).
+- [x] IFC unit regression (2026-12-27): the data-hall rerun still scored zero;
+  its IFC linter reported a 27.5-project-unit span as 0.0275 m but did not warn
+  because the old heuristic treated raw coordinates as a second possible metre
+  interpretation. The linter warns on a declared-unit span below 0.5 m or a
+  tight cluster hidden by outlier placements. Span warnings are advisory;
+  compare with a known source dimension before changing placement. The
+  generator smoke check enforces the requested schema on the fresh output.
+  Worker and auditor prompts require checking IFC raw placements, declared-unit
+  coordinates, a known source location, and the downstream-consumer convention.
+  Regression tested with the observed 27.5 units / 0.001 m-per-unit case.
+  Re-run locally; the previous zero-score run is unchanged.
+- [x] Opt-in `MODEL_STREAM_IDLE_TIMEOUT_SEC` (default 0, off): cuts a
+  chat-completions call that sends no response headers or chunk for that long and
+  retries it like a dropped stream; the total length of a call is not limited. The
+  temporary DeepSeek config sets 180 s: the longest healthy pilot call took 87 s in
+  total, while two dead calls sent almost nothing for 511 s and 796 s. It is not
+  yet confirmed whether the Ford gateway streams DeepSeek reasoning. Watch for
+  `no data from the model` in the logs, and raise the value if healthy calls are
+  cut.
+- [ ] After the run ends, check automatic regrades, scores, auditor logs, and
+  artifact provenance. The initial `eor-review-corrections` judge failed to
+  parse, so its partial metrics are not a final score. Freeze code before a
+  consistent final evaluation; restore the intended submission model and
+  validate against current competition rules.
+
+Run: `/Volumes/PLETasks/run-20261226-183352-deepseek-gates7`.
+Pilot: `/Volumes/PLETasks/run-20261226-163812-pilot-lv-cable-sizing`.
+Additional local notes: `../HARNESS_TODO.md` (outside this Git repository).
+
 ## Latest session update — 2026-12-18
 
 This update supersedes the older snapshot below. The user wants to run

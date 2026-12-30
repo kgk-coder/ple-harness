@@ -35,6 +35,7 @@ Architecture:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -101,6 +102,9 @@ KEEP_RECENT_RESULTS = 10
 FINISH_MARGIN_SEC = int(os.environ.get("FINISH_MARGIN_SEC", "360"))
 MAX_AUDIT_ROUNDS = int(os.environ.get("MAX_AUDIT_ROUNDS", "2"))
 MAX_AUDIT_TURNS = 16
+AUDIT_REVIEW_BATCH = 8
+DRAFT_CHECKPOINT_FRACTION = 0.4
+RECOVERY_EFFORT_TURNS = 3
 MIN_TOOLS_FOR_AUDIT = 3
 MIN_AUDIT_WINDOW_SEC = 240
 TOOL_CONCURRENCY = 6
@@ -212,8 +216,33 @@ def is_pass_verdict(text: str) -> bool:
 
 
 def parse_audit_json(text: str) -> Any:
-  fenced = re.fullmatch(r"```(?:json)?[ \t]*\n(.*?)\n```", text, re.I | re.S)
-  return json.loads(fenced[1] if fenced else text)
+  text = text.strip()
+  try:
+    return json.loads(text)
+  except json.JSONDecodeError:
+    pass
+
+  # Only look at fenced blocks or containers starting a line, not inline
+  # fragments in the prose or nested values inside an outer container.
+  starts = re.compile(
+      r"^[ \t]*(?:```(?:json)?[ \t]*\r?\n(.*?)^[ \t]*```[ \t]*\r?$|(?=[{\[]))",
+      re.I | re.M | re.S,
+  )
+  documents = []
+  end = 0
+  decoder = json.JSONDecoder()
+  while match := starts.search(text, end):
+    if match[1] is not None:
+      documents.append(json.loads(match[1]))
+      end = match.end()
+    else:
+      document, end = decoder.raw_decode(text, match.end())
+      if text[end:].lstrip().startswith(("[", "{")):
+        raise ValueError("expected a single audit JSON document")
+      documents.append(document)
+  if len(documents) != 1:
+    raise ValueError("expected a single audit JSON document")
+  return documents[0]
 
 
 def audit_source_checks(text: str) -> list[dict[str, Any]]:
@@ -239,12 +268,19 @@ def audit_source_checks(text: str) -> list[dict[str, Any]]:
     conflicts = [item.strip() for item in conflicts if item.strip()]
     if conflicts:
       check["conflicts"] = conflicts
+    gate = row.get("gate", False)
+    if gate is not None and not isinstance(gate, bool):
+      raise ValueError(f"source check {index} gate must be true or false")
+    if gate:
+      check["gate"] = True
     checks.append(check)
   return checks
 
 
-def audit_review_findings(text: str, checks: list[dict[str, Any]]) -> list[str]:
-  """Returns defects and uncovered checks; only a complete review can pass."""
+def parse_audit_review(
+    text: str, first_id: int, last_id: int
+) -> tuple[dict[int, dict[str, Any]], list[str]]:
+  """Parses one review batch covering check IDs `first_id`..`last_id`."""
   raw = parse_audit_json(text)
   if (
       not isinstance(raw, dict)
@@ -259,7 +295,7 @@ def audit_review_findings(text: str, checks: list[dict[str, Any]]) -> list[str]:
     if (
         not isinstance(index, int)
         or isinstance(index, bool)
-        or not 1 <= index <= len(checks)
+        or not first_id <= index <= last_id
     ):
       raise ValueError("review contains an unknown check ID")
     if index in reviewed:
@@ -276,8 +312,31 @@ def audit_review_findings(text: str, checks: list[dict[str, Any]]) -> list[str]:
     if resolution is not None and not isinstance(resolution, str):
       raise ValueError(f"review of check {index} resolution must be a string")
     reviewed[index] = row
+  return reviewed, [item.strip() for item in raw["findings"]]
 
-  findings = [item.strip() for item in raw["findings"]]
+
+def audit_review_findings(
+    text: str | None,
+    checks: list[dict[str, Any]],
+    *,
+    review_limit: int | None = None,
+) -> list[str]:
+  """Returns defects and uncovered checks; only a complete review can pass."""
+  if text is None:
+    return review_findings({}, [], checks)
+  last_id = len(checks) if review_limit is None else review_limit
+  reviewed, findings = parse_audit_review(text, 1, last_id)
+  return review_findings(reviewed, findings, checks)
+
+
+def review_findings(
+    reviewed: dict[int, dict[str, Any]],
+    extra_findings: list[str],
+    checks: list[dict[str, Any]],
+) -> list[str]:
+  """Merges reviewed rows into findings, hard gates first."""
+  findings = list(dict.fromkeys(extra_findings))
+  gate_findings = []
   for index, check in enumerate(checks, 1):
     row = reviewed.get(index)
     conflicts = check.get("conflicts") or []
@@ -300,11 +359,19 @@ def audit_review_findings(text: str, checks: list[dict[str, Any]]) -> list[str]:
           " governing definition to the primary as-built/as-run record and state"
           " in the deliverable which value governs and why the others do not."
       )
-    findings.append(
+    finding = (
         f'{check["check"]} (source: {check["source"]}): {detail} '
         f'Source observation: {check["observation"]}'
     )
-  return findings
+    if check.get("gate"):
+      gate_findings.append(
+          "[HARD GATE] " + finding + " Verify this gate before lower-priority"
+          " items. Correct failures within scope or report them in every"
+          " affected deliverable when the design is fixed."
+      )
+    else:
+      findings.append(finding)
+  return gate_findings + findings
 
 
 def clean_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -629,11 +696,40 @@ class Agent:
     self.output_ceiling = int(os.environ.get("MAX_OUTPUT_TOKENS", "32000"))
     self.context_window: int | None = None
     self.max_output = self.output_ceiling
-    self.token_limit = "max_completion_tokens"
+    self.token_limit = os.environ.get(
+        "OUTPUT_TOKEN_PARAMETER", "max_completion_tokens"
+    )
+    if self.token_limit not in ("max_tokens", "max_completion_tokens"):
+      raise ValueError(
+          "OUTPUT_TOKEN_PARAMETER must be max_tokens or max_completion_tokens"
+      )
+    # Unset keeps the full RETRY_WAITS schedule for dropped streams.
+    retries = os.environ.get("MAX_STREAM_RETRIES", "").strip()
+    self.max_stream_retries = int(retries) if retries else None
+    if self.max_stream_retries is not None and self.max_stream_retries < 0:
+      raise ValueError("MAX_STREAM_RETRIES must be non-negative")
+    self.stream_recoveries = max(
+        0, int(os.environ.get("STREAM_FAILURE_RECOVERIES", "0") or 0)
+    )
+    self.recovery_output_cap = int(
+        os.environ.get("MAX_RECOVERY_OUTPUT_TOKENS", "0") or 0
+    )
+    self.recovery_effort = os.environ.get("RECOVERY_REASONING_EFFORT", "")
+    # Opt-in: cut a chat-completions stream that sends nothing for this long.
+    self.stream_idle_timeout = float(
+        os.environ.get("MODEL_STREAM_IDLE_TIMEOUT_SEC", "0") or 0
+    )
+    if self.stream_idle_timeout < 0:
+      raise ValueError("MODEL_STREAM_IDLE_TIMEOUT_SEC must be non-negative")
     self.effort = {"reasoning_effort": EFFORT}
     self.responses = MODEL.lower().startswith(RESPONSES_MODELS)
     self.finish_margin = float(FINISH_MARGIN_SEC)
     self.worker_tool_turns = 0
+    self.final_lint_done = False
+    self.final_lint_pending = False
+    self.final_lint_unresolved = ""
+    self.base_effort = dict(self.effort)
+    self.recovery_turns_left = 0
     self.started_epoch = time.time()
     self._sem = asyncio.Semaphore(TOOL_CONCURRENCY)
 
@@ -658,7 +754,22 @@ class Agent:
         else None
     )
     nudged_for_audit = False
+    # After ~40% of a long budget, make sure a complete draft exists on disk.
+    draft_check_at = (
+        initial_left * (1.0 - DRAFT_CHECKPOINT_FRACTION)
+        if initial_left is not None and initial_left >= 1800.0
+        else None
+    )
     audit_round = 0
+    output_paths, output_baseline = await self._output_guard_setup()
+    output_check_every = max(
+        0, int(os.environ.get("OUTPUT_CHECK_EVERY_TOOL_TURNS", "25") or 0)
+    )
+    output_finish_retries = 0
+    stream_failures = 0
+    resources = await tools.detect_resources(self.session)
+    if resources:
+      await self.session.log(resources)
 
     self.messages = [
         {
@@ -667,7 +778,8 @@ class Agent:
                 workdir=self.session.workdir,
                 mcp=mcp_prompt,
                 minutes=int(initial_left / 60) if initial_left else "unlimited",
-            ),
+            )
+            + (f"\n\n{resources}" if resources else ""),
         },
         {"role": "user", "content": self.session.instruction},
     ]
@@ -679,6 +791,29 @@ class Agent:
       left = self.session.time_left()
       if left is not None and left < self.finish_margin:
         return await self.finish("Time is almost up.")
+      if (
+          draft_check_at is not None
+          and audit_round == 0
+          and left is not None
+          and left < draft_check_at
+      ):
+        draft_check_at = None
+        pending = (
+            await self._pending_outputs(output_paths, output_baseline)
+            if output_paths else []
+        )
+        self.messages.append({
+            "role": "user",
+            "content": prompts.DRAFT_CHECKPOINT.format(minutes=int(left // 60))
+            + (
+                "\nStill missing or unchanged: "
+                + ", ".join(f"`{path}`" for path in pending)
+                if pending else ""
+            ),
+        })
+        await self.session.log(
+            f"draft checkpoint: {len(pending)} required output(s) pending"
+        )
       if (
           not nudged_for_audit
           and audit_round == 0
@@ -706,6 +841,34 @@ class Agent:
         )
       except CutOff:
         return await self.finish("Time is almost up.")
+      except (StreamCut, openai.APIConnectionError) as exc:
+        if stream_failures >= self.stream_recoveries:
+          raise
+        stream_failures += 1
+        pending = (
+            await self._pending_outputs(output_paths, output_baseline)
+            if output_paths else []
+        )
+        nudges, head = 0, ""
+        self.messages.append({
+            "role": "user",
+            "content": (
+                "The previous model response stream failed before completing."
+                " Keep reasoning brief and continue with one concrete tool"
+                " action; write or update the required deliverables now rather"
+                " than repeating lengthy analysis."
+                + (
+                    "\nStill missing or unchanged: "
+                    + ", ".join(f"`{path}`" for path in pending)
+                    if pending else ""
+                )
+            ),
+        })
+        await self.session.log(
+            f"recovering from interrupted model stream"
+            f" ({stream_failures}/{self.stream_recoveries}): {str(exc)[:200]}"
+        )
+        continue
 
       arguments = [parse_arguments(call) for call in reply.calls.values()]
       if reply.text or reply.calls:
@@ -715,6 +878,46 @@ class Agent:
         self.session.final_message = text
 
       if not reply.calls:
+        effort_switchable = bool(
+            self.recovery_effort
+            and self.effort
+            and self.effort.get("reasoning_effort") != self.recovery_effort
+        )
+        if (
+            reply.finish == "length"
+            and not visible(reply.text)
+            and self.recovery_output_cap
+            and (
+                self.output_ceiling < self.recovery_output_cap
+                or effort_switchable
+            )
+        ):
+          # The whole allowance went to hidden reasoning: allow more output
+          # and, if configured, think less on the next attempt.
+          self.output_ceiling = min(
+              self.recovery_output_cap, self.output_ceiling * 2
+          )
+          if effort_switchable:
+            self.base_effort = dict(self.effort)
+            self.effort = {"reasoning_effort": self.recovery_effort}
+          if self.recovery_effort:
+            self.recovery_turns_left = RECOVERY_EFFORT_TURNS
+          nudges, head = 0, ""
+          self.messages.append({
+              "role": "user",
+              "content": (
+                  "Your previous response used its entire output allowance on"
+                  " reasoning without an answer or tool call. The allowance has"
+                  " been increased. Skip further analysis and make the next"
+                  " concrete tool call; write work to files incrementally."
+              ),
+          })
+          await self.session.log(
+              f"output allowance raised to {self.output_ceiling} tokens;"
+              " reasoning effort"
+              f" {self.effort.get('reasoning_effort') or 'provider default'}"
+          )
+          continue
         if visible(reply.text) and reply.finish == "length":
           nudges, head = 0, head + reply.text
           self.messages.append({
@@ -728,9 +931,19 @@ class Agent:
           continue
         if visible(reply.text) or nudges >= 2:
           candidate = text or self.session.final_message
+          if output_paths and output_finish_retries < 2:
+            pending = await self._pending_outputs(output_paths, output_baseline)
+            if pending:
+              output_finish_retries += 1
+              nudges, head = 0, ""
+              self.messages.append({
+                  "role": "user",
+                  "content": self._output_reminder(pending, finishing=True),
+              })
+              continue
           feedback = await self.maybe_verify(candidate, audit_round)
           if feedback is None:
-            return candidate
+            return self._with_final_lint_status(candidate)
           audit_round += 1
           nudges, head = 0, ""
           self.messages.append({"role": "user", "content": feedback})
@@ -749,6 +962,14 @@ class Agent:
 
       nudges, head = 0, ""
       self.worker_tool_turns += 1
+      if self.recovery_turns_left:
+        self.recovery_turns_left -= 1
+        if not self.recovery_turns_left and self.effort and self.base_effort:
+          self.effort = dict(self.base_effort)
+          await self.session.log(
+              "reasoning effort restored to"
+              f" {self.effort.get('reasoning_effort') or 'provider default'}"
+          )
       await self.execute_turn_calls(
           list(reply.calls.values()),
           arguments,
@@ -763,8 +984,69 @@ class Agent:
                 self.messages[-1]["content"], f"[{int(left // 60)} minutes left]"
             )
         )
+      if (
+          output_paths
+          and output_check_every
+          and self.worker_tool_turns % output_check_every == 0
+      ):
+        pending = await self._pending_outputs(output_paths, output_baseline)
+        if pending:
+          self.messages[-1]["content"] = self._append_note(
+              self.messages[-1]["content"], self._output_reminder(pending)
+          )
       if self.prompt_tokens > self.compact_at():
         await self.compact(self.messages)
+
+  async def _output_guard_setup(
+      self,
+  ) -> tuple[list[str], dict[str, str | None]]:
+    """Finds required outputs and records their starting state, if enabled."""
+    if os.environ.get("CHECK_OUTPUT_CHANGES") != "1":
+      return [], {}
+    instruction = self.session.instruction
+    paths = linter.extract_required_output_paths(
+        instruction,
+        linter.extract_expected_output_paths(instruction, self.session.workdir),
+    )
+    if not paths:
+      return [], {}
+    try:
+      return paths, await linter.snapshot_output_files(self.session, paths)
+    except Exception as exc:  # The guard is advisory; never block the task.
+      await self.session.log(f"output check disabled: {exc}")
+      return [], {}
+
+  async def _pending_outputs(
+      self, paths: list[str], baseline: dict[str, str | None]
+  ) -> list[str]:
+    """Returns required outputs that are still missing or unchanged."""
+    left = self.session.time_left()
+    if left is not None and left < self.finish_margin + 60:
+      return []
+    try:
+      current = await linter.snapshot_output_files(self.session, paths)
+    except Exception as exc:
+      await self.session.log(f"output check skipped: {exc}")
+      return []
+    return [
+        path for path in paths
+        if current.get(path) is None or current.get(path) == baseline.get(path)
+    ]
+
+  @staticmethod
+  def _output_reminder(pending: list[str], finishing: bool = False) -> str:
+    listed = ", ".join(f"`{path}`" for path in pending)
+    if finishing:
+      return (
+          f"Output check: required deliverable(s) {listed} are missing or"
+          " unchanged from the starting files. Write the completed"
+          " deliverables to exactly those paths now, verify them, then give"
+          " your summary."
+      )
+    return (
+        f"[Output check: {listed} still missing or unchanged. Write a complete"
+        " baseline version now and refine it afterwards.]"
+    )
 
   @staticmethod
   def _append_note(content: Any, note: str) -> Any:
@@ -853,20 +1135,22 @@ class Agent:
       Fix prompt string if defects were found, or `None` if verification passed
       (or was skipped for trivial tasks / low remaining time).
     """
-    if audit_round >= MAX_AUDIT_ROUNDS:
-      return None
     # Skip multi-round QA/QC on trivial 1-2 step smoke/check tasks.
     if self.worker_tool_turns < MIN_TOOLS_FOR_AUDIT:
       return None
+    if self.final_lint_pending or audit_round >= MAX_AUDIT_ROUNDS:
+      return await self.final_lint()
     left = self.session.time_left()
     if left is not None and left < self.finish_margin + MIN_AUDIT_WINDOW_SEC:
-      return None
+      return await self.final_lint() if self.final_lint_unresolved else None
 
     await self.session.log(
         f"qa/qc round {audit_round + 1}: running deterministic deliverable linter"
     )
-    lint_report, has_lint_fail = await linter.run_deliverable_lint(
-        self.session, since_epoch=self.started_epoch
+    lint_report, has_lint_fail = await self._check_deliverables()
+    needs_followup = has_lint_fail or any(
+        linter.lint_findings(lint_report, severity)
+        for severity in ("REVIEW", "UNVERIFIED")
     )
     await self.session.log(f"linter summary: {lint_report[:500]}")
 
@@ -883,16 +1167,19 @@ class Agent:
       await self.session.log(
           f"qa/qc round {audit_round + 1}: auditor skipped (insufficient time)"
       )
-      if not has_lint_fail:
+      if not needs_followup:
         return None
     elif not verdict.strip():
       verdict = (
           "The independent audit did not produce a verdict. Recheck the"
           " source evidence and all deliverables; report any unresolved gaps."
       )
-    elif not has_lint_fail and is_pass_verdict(verdict):
-      await self.session.log(f"qa/qc round {audit_round + 1}: PASS")
+    elif not needs_followup and is_pass_verdict(verdict):
+      outcome = "lint incomplete" if self.final_lint_unresolved else "PASS"
+      await self.session.log(f"qa/qc round {audit_round + 1}: {outcome}")
       return None
+    elif is_pass_verdict(verdict):
+      verdict = "The audit independently passed its checklist; the automated findings below still need attention."
 
     await self.session.log(
         f"qa/qc round {audit_round + 1}: returning findings to worker"
@@ -901,15 +1188,82 @@ class Agent:
         lint_report=tools.clip(lint_report, 10000),
         audit_feedback=tools.clip(
             (verdict or "").strip()
-            or "Resolve all [FAIL] and [WARN] items in the lint report above.",
+            or "Fix [FAIL] items and verify [REVIEW] evidence. Treat [WARN] items as leads.",
             12000,
         ),
+        gate_ledger=tools.clip(await self._gate_ledger(), 6000),
     )
+
+  async def final_lint(self) -> str | None:
+    """Offers one last repair, then verifies it without opening another round."""
+    recheck = self.final_lint_pending
+    if self.final_lint_done and not recheck:
+      return None
+    self.final_lint_done = True
+    left = self.session.time_left()
+    minimum = 45.0 if self.final_lint_unresolved else 120.0
+    if left is not None and left < self.finish_margin + minimum:
+      if self.final_lint_unresolved:
+        self.final_lint_pending = False
+        self.final_lint_unresolved = (
+            f"Not rechecked: insufficient time.\n{self.final_lint_unresolved}"
+        )
+        await self.session.log("final lint not rechecked: insufficient time")
+      return None
+    lint_report, has_lint_fail = await self._check_deliverables()
+    phase = "recheck" if recheck else "summary"
+    await self.session.log(f"final lint {phase}: {lint_report[:500]}")
+    if recheck:
+      self.final_lint_pending = False
+      return None
+    if not has_lint_fail and not any(
+        linter.lint_findings(lint_report, severity)
+        for severity in ("REVIEW", "UNVERIFIED")
+    ):
+      return None
+    left = self.session.time_left()
+    if left is not None and left < self.finish_margin + 120.0:
+      await self.session.log("final lint unresolved: insufficient time for another repair")
+      return None
+    self.final_lint_pending = True
+    return prompts.FINAL_LINT_TEMPLATE.format(
+        lint_report=tools.clip(lint_report, 10000)
+    )
+
+  async def _check_deliverables(self) -> tuple[str, bool]:
+    report, failed = await linter.run_deliverable_lint(
+        self.session, since_epoch=self.started_epoch
+    )
+    incomplete = linter.lint_findings(report, "UNVERIFIED")
+    failures = linter.lint_findings(report, "FAIL")
+    review = linter.lint_findings(report, "REVIEW")
+    if failed and not failures:
+      failures = [report]
+    findings = failures + review
+    details = findings + incomplete
+    if incomplete:
+      previous = [
+          item for severity in ("FAIL", "REVIEW")
+          for item in linter.lint_findings(self.final_lint_unresolved, severity)
+          if item not in findings
+      ]
+      if previous:
+        details += ["Previous findings not confirmed fixed:", *previous]
+    self.final_lint_unresolved = tools.clip("\n".join(details), 4000)
+    return report, failed
+
+  def _with_final_lint_status(self, summary: str) -> str:
+    detail = self.final_lint_unresolved
+    if self.final_lint_pending:
+      detail = f"The last repair was not rechecked before the task ended.\n{detail}".rstrip()
+    if detail:
+      return f"{summary}\n\n**Automated verification unresolved:** {detail}".strip()
+    return summary
 
   async def run_auditor(
       self, lint_report: str, candidate_summary: str, reserve: float
   ) -> str:
-    """Investigates source evidence first, then reviews the candidate."""
+    """Investigates source evidence first, then reviews the candidate in batches."""
     mcp_note = (
         ", plus task MCP read/inspection tools" if self.registry.mcp else ""
     )
@@ -934,142 +1288,263 @@ class Agent:
         if tool.get("function", {}).get("name") != "read_notes"
     ]
     candidate_paths = set(
-        linter.extract_referenced_paths(candidate_summary, self.session.workdir)
+        linter.extract_expected_output_paths(
+            self.session.instruction, self.session.workdir
+        )
+        or linter.extract_referenced_paths(candidate_summary, self.session.workdir)
     )
     checks: list[dict[str, Any]] = []
-    for phase in ("source", "review"):
-      if phase == "review":
-        audit_messages.append({
-            "role": "user",
-            "content": prompts.AUDITOR_REVIEW_TEMPLATE.format(
-                instruction=self.session.instruction,
-                source_checks=json.dumps(
-                    [{"id": index, **check} for index, check in enumerate(checks, 1)],
-                    ensure_ascii=False,
-                ),
-                lint_report=tools.clip(lint_report, 12000),
-                candidate_summary=tools.clip(candidate_summary, 12000),
-                format_instructions=prompts.AUDITOR_REVIEW_FORMAT,
-            ),
-        })
-      phase_text = ""
-      tool_turns = 0
-      candidate_inspected = False
-      for _ in range(MAX_AUDIT_TURNS // 2):
-        left = self.session.time_left()
-        if left is not None and left < reserve:
-          break
-        try:
-          reply = await self.complete(
-              audit_messages,
-              audit_tools,
-              reserve=reserve,
-              update_final=False,
-          )
-        except (CutOff, OutOfTime, openai.OpenAIError) as exc:
-          await self.session.log(
-              f"auditor {phase} phase stopped early: {str(exc)[:200]}"
-          )
-          return ""
-        arguments = [parse_arguments(call) for call in reply.calls.values()]
-        if reply.text or reply.calls:
-          audit_messages.append(reply.message())
-        if not reply.calls:
-          if reply.finish not in ("length", "content_filter"):
-            phase_text = visible(reply.text)
-          break
-        tool_turns += 1
-        result_start = len(audit_messages)
-        await self.execute_turn_calls(
-            list(reply.calls.values()),
-            arguments,
-            audit_messages,
-            hit_length=(reply.finish == "length"),
-            read_only=True,
-        )
-        if phase == "review" and candidate_paths:
-          results = {
-              msg["tool_call_id"]: msg.get("content", "")
-              for msg in audit_messages[result_start:]
-              if msg.get("role") == "tool"
-          }
-          for call, args in zip(reply.calls.values(), arguments):
-            if (
-                call["name"] not in ("read_file", "inspect_file", "view_image")
-                or not isinstance(args, dict)
-                or not isinstance(args.get("path"), str)
-                or self.registry.resolve(args["path"]) not in candidate_paths
-            ):
-              continue
-            result = results.get(call["id"], "")
-            archive_contents_inspected = (
-                not args["path"].lower().endswith(".zip")
-                or "ARCHIVE MEMBER CONTENT PREVIEWS:" in result
-            )
-            if (
-                isinstance(result, str)
-                and result.strip()
-                and not result.lower().startswith(("error:", "(no output", "(empty file)"))
-                and "\nerror:" not in result.lower()
-                and archive_contents_inspected
-            ):
-              candidate_inspected = True
-        if self.estimate_tokens_for(audit_messages) > self.compact_at():
-          await self.compact(audit_messages)
 
-      if not phase_text and tool_turns:
-        audit_messages.append({
-            "role": "user",
-            "content": (
-                prompts.AUDITOR_SOURCE_CONCLUSION
-                if phase == "source"
-                else prompts.AUDITOR_REVIEW_CONCLUSION
-            ),
-        })
-        try:
-          reply = await self.complete(
-              audit_messages,
-              [],
-              tool_choice="none",
-              reserve=reserve,
-              update_final=False,
-          )
-        except (CutOff, OutOfTime, openai.OpenAIError) as exc:
-          await self.session.log(
-              f"auditor {phase} conclusion failed: {str(exc)[:200]}"
-          )
-          return ""
-        if not reply.calls and reply.finish not in ("length", "content_filter"):
-          phase_text = visible(reply.text)
+    def review_feedback(findings: list[str] | None = None) -> str:
+      if findings is None:
+        findings = audit_review_findings(None, checks)
+      return "\n".join(f"{n}. {item}" for n, item in enumerate(findings, 1))
 
-      if phase == "source":
-        if not phase_text or not tool_turns:
-          await self.session.log("auditor source investigation incomplete")
-          return ""
+    def time_low() -> bool:
+      left = self.session.time_left()
+      return left is not None and left <= reserve
+
+    # Source phase: the candidate stays hidden until the checks are fixed.
+    text, tool_turns, _ = await self._audit_investigate(
+        audit_messages, audit_tools, reserve, "source", set()
+    )
+    if text is None:
+      return ""
+    if not tool_turns:
+      await self.session.log("auditor source investigation incomplete")
+      return ""
+    for attempt in range(2):
+      if text:
         try:
-          checks = audit_source_checks(phase_text)
+          checks = audit_source_checks(text)
+          checks.sort(key=lambda check: not check.get("gate"))
+          break
         except ValueError as exc:
           await self.session.log(f"auditor source checklist invalid: {exc}")
-          return ""
-        await self.session.log(f"auditor source checklist: {len(checks)} checks")
       else:
-        if not tool_turns or not phase_text:
-          await self.session.log("auditor candidate inspection incomplete")
-          return ""
-        try:
-          findings = audit_review_findings(phase_text, checks)
-        except ValueError as exc:
-          await self.session.log(f"auditor candidate checklist invalid: {exc}")
-          return ""
-        if findings:
-          return "\n".join(f"{n}. {item}" for n, item in enumerate(findings, 1))
-        if candidate_paths and not candidate_inspected:
-          await self.session.log(
-              "auditor candidate inspection incomplete: no declared file inspected"
+        await self.session.log("auditor source checklist missing or truncated")
+      if attempt or time_low():
+        return ""
+      text = await self._audit_conclude(
+          audit_messages, prompts.AUDITOR_SOURCE_CONCLUSION, reserve, "source"
+      )
+      if text is None:
+        return ""
+    await self.session.log(f"auditor source checklist: {len(checks)} checks")
+
+    # Review phase: one investigation, then tool-free conclusions in batches
+    # so a long checklist is not lost to a truncated reply.
+    batches = [
+        (first, min(first + AUDIT_REVIEW_BATCH - 1, len(checks)))
+        for first in range(1, len(checks) + 1, AUDIT_REVIEW_BATCH)
+    ]
+    batch_note = (
+        prompts.AUDITOR_REVIEW_BATCH_NOTE.format(
+            total=len(checks), first_id=1, last_id=batches[0][1]
+        )
+        if len(batches) > 1
+        else ""
+    )
+    audit_messages.append({
+        "role": "user",
+        "content": prompts.AUDITOR_REVIEW_TEMPLATE.format(
+            instruction=self.session.instruction,
+            source_checks=json.dumps(
+                [{"id": index, **check} for index, check in enumerate(checks, 1)],
+                ensure_ascii=False,
+            ),
+            batch_note=batch_note,
+            lint_report=tools.clip(lint_report, 12000),
+            candidate_summary=tools.clip(candidate_summary, 12000),
+            gate_ledger=tools.clip(await self._gate_ledger(), 6000),
+            format_instructions=prompts.AUDITOR_REVIEW_FORMAT,
+        ),
+    })
+    text, tool_turns, candidate_inspected = await self._audit_investigate(
+        audit_messages, audit_tools, reserve, "review", candidate_paths
+    )
+    if text is None:
+      return review_feedback()
+    if not tool_turns:
+      await self.session.log("auditor candidate inspection incomplete")
+      return review_feedback()
+
+    reviewed: dict[int, dict[str, Any]] = {}
+    extra: list[str] = []
+    stopped = False
+    split_batches: set[tuple[int, int]] = set()
+    for number, (first_id, last_id) in enumerate(batches):
+      conclusion = prompts.AUDITOR_BATCH_REVIEW_CONCLUSION.format(
+          first_id=first_id,
+          last_id=last_id,
+          review_format=prompts.AUDITOR_REVIEW_FORMAT,
+      )
+      if number:
+        if time_low():
+          break
+        await self.session.log(
+            f"auditor candidate batch {number + 1}/{len(batches)}:"
+            f" checks {first_id}-{last_id}"
+        )
+        text = await self._audit_conclude(
+            audit_messages, conclusion, reserve, "review"
+        )
+        if text is None:
+          break
+      for attempt in range(2):
+        if text:
+          try:
+            rows, found = parse_audit_review(text, first_id, last_id)
+            reviewed.update(rows)
+            extra.extend(found)
+            break
+          except ValueError as exc:
+            await self.session.log(f"auditor candidate checklist invalid: {exc}")
+        else:
+          await self.session.log("auditor candidate checklist missing or truncated")
+        if attempt or time_low():
+          break
+        text = await self._audit_conclude(
+            audit_messages, conclusion, reserve, "review"
+        )
+        if text is None:
+          stopped = True
+          break
+      if stopped:
+        break
+      if not text and first_id < last_id and (first_id, last_id) not in split_batches and not time_low():
+        middle = (first_id + last_id) // 2
+        smaller = [(first_id, middle), (middle + 1, last_id)]
+        split_batches.update(smaller)
+        batches[number + 1:number + 1] = smaller
+        await self.session.log(
+            f"auditor candidate batch {first_id}-{last_id} truncated;"
+            " retrying as two smaller batches"
+        )
+
+    if len(reviewed) < len(checks):
+      await self.session.log(
+          f"auditor candidate review covered {len(reviewed)} of"
+          f" {len(checks)} checks; the rest are returned as unreviewed"
+      )
+    findings = review_findings(reviewed, extra, checks)
+    if findings:
+      return review_feedback(findings)
+    if candidate_paths and not candidate_inspected:
+      await self.session.log(
+          "auditor candidate inspection incomplete: no declared file inspected"
+      )
+      return review_feedback()
+    return "PASS"
+
+  async def _audit_investigate(
+      self,
+      audit_messages: list[dict[str, Any]],
+      audit_tools: list[dict[str, Any]],
+      reserve: float,
+      phase: str,
+      candidate_paths: set[str],
+  ) -> tuple[str | None, int, bool]:
+    """Runs auditor tool turns; returns (final text or None if stopped, turns, inspected)."""
+    phase_text = ""
+    tool_turns = 0
+    candidate_inspected = False
+    for _ in range(MAX_AUDIT_TURNS // 2):
+      left = self.session.time_left()
+      if left is not None and left < reserve:
+        break
+      try:
+        reply = await self.complete(
+            audit_messages,
+            audit_tools,
+            reserve=reserve,
+            update_final=False,
+        )
+      except (CutOff, OutOfTime, openai.OpenAIError) as exc:
+        await self.session.log(
+            f"auditor {phase} phase stopped early: {str(exc)[:200]}"
+        )
+        return None, tool_turns, candidate_inspected
+      arguments = [parse_arguments(call) for call in reply.calls.values()]
+      if reply.text or reply.calls:
+        audit_messages.append(reply.message())
+      if not reply.calls:
+        if reply.finish not in ("length", "content_filter"):
+          phase_text = visible(reply.text)
+        break
+      tool_turns += 1
+      result_start = len(audit_messages)
+      await self.execute_turn_calls(
+          list(reply.calls.values()),
+          arguments,
+          audit_messages,
+          hit_length=(reply.finish == "length"),
+          read_only=True,
+      )
+      if phase == "review" and candidate_paths:
+        results = {
+            msg["tool_call_id"]: msg.get("content", "")
+            for msg in audit_messages[result_start:]
+            if msg.get("role") == "tool"
+        }
+        for call, args in zip(reply.calls.values(), arguments):
+          if (
+              call["name"] not in ("read_file", "inspect_file", "view_image")
+              or not isinstance(args, dict)
+              or not isinstance(args.get("path"), str)
+              or self.registry.resolve(args["path"]) not in candidate_paths
+          ):
+            continue
+          result = results.get(call["id"], "")
+          archive_contents_inspected = (
+              not args["path"].lower().endswith(".zip")
+              or "ARCHIVE MEMBER CONTENT PREVIEWS:" in result
           )
-          return ""
-        return "PASS"
-    return ""
+          if (
+              isinstance(result, str)
+              and result.strip()
+              and not result.lower().startswith(("error:", "(no output", "(empty file)"))
+              and "\nerror:" not in result.lower()
+              and archive_contents_inspected
+          ):
+            candidate_inspected = True
+      if self.estimate_tokens_for(audit_messages) > self.compact_at():
+        await self.compact(audit_messages)
+    return phase_text, tool_turns, candidate_inspected
+
+  async def _audit_conclude(
+      self,
+      audit_messages: list[dict[str, Any]],
+      prompt: str,
+      reserve: float,
+      phase: str,
+  ) -> str | None:
+    """Requests a tool-free conclusion; returns None if the call failed."""
+    audit_messages.append({"role": "user", "content": prompt})
+    try:
+      reply = await self.complete(
+          audit_messages,
+          [],
+          tool_choice="none",
+          reserve=reserve,
+          update_final=False,
+      )
+    except (CutOff, OutOfTime, openai.OpenAIError) as exc:
+      await self.session.log(f"auditor {phase} conclusion failed: {str(exc)[:200]}")
+      return None
+    if reply.text or reply.calls:
+      audit_messages.append(reply.message())
+    if reply.calls or reply.finish in ("length", "content_filter"):
+      return ""
+    return visible(reply.text)
+
+  async def _gate_ledger(self) -> str:
+    try:
+      return await self.registry.read_gates()
+    except Exception as exc:  # Advisory context only.
+      await self.session.log(f"gate ledger unavailable: {str(exc)[:200]}")
+      return tools.NO_GATES
+
 
   async def finish(self, why: str) -> str:
     """Prompts the Worker for a final summary without tools when time is up."""
@@ -1098,7 +1573,7 @@ class Agent:
       text = visible(reply.text)
     except (CutOff, openai.OpenAIError, OutOfTime):
       text = ""
-    return text or self.session.final_message
+    return self._with_final_lint_status(text or self.session.final_message)
 
   async def complete(
       self,
@@ -1113,6 +1588,7 @@ class Agent:
     reserve = self.finish_margin if reserve is None else reserve
     waits = iter(RETRY_WAITS)
     invalid_output_retries = 0
+    stream_retries = 0
     while True:
       try:
         request_tools = [] if tool_choice == "none" else tools_list
@@ -1155,6 +1631,16 @@ class Agent:
           continue
         raise
       except (openai.APIError, StreamCut) as exc:
+        if (
+            self.max_stream_retries is not None
+            and isinstance(exc, (openai.APIConnectionError, StreamCut))
+        ):
+          if stream_retries >= self.max_stream_retries:
+            await self.session.log(
+                f"model stream retry limit reached ({self.max_stream_retries})"
+            )
+            raise
+          stream_retries += 1
         failure = exc
       wait = next(waits, None)
       if wait is None:
@@ -1409,25 +1895,45 @@ class Agent:
       if self.responses:
         await self.respond(reply, messages, tools_list, tool_choice)
         return
-      stream = await client.chat.completions.create(
-          model=MODEL,
-          messages=marked(messages),
-          **(
-              {"tools": tools_list, "tool_choice": tool_choice}
-              if tools_list and tool_choice != "none"
-              else {}
-          ),
-          stream=True,
-          stream_options={"include_usage": True},
-          **(
-              {"temperature": 1, "top_p": 1, "stop": None}
-              if GROQ_ENDPOINT
-              else {}
-          ),
-          **self.effort,
-          **{self.token_limit: self.max_output},
-      )
-      async for chunk in stream:
+      idle = self.stream_idle_timeout or None
+
+      def stalled() -> StreamCut:
+        return StreamCut(f"no data from the model for {idle:g}s")
+
+      try:
+        stream = await asyncio.wait_for(
+            client.chat.completions.create(
+                model=MODEL,
+                messages=marked(messages),
+                **(
+                    {"tools": tools_list, "tool_choice": tool_choice}
+                    if tools_list and tool_choice != "none"
+                    else {}
+                ),
+                stream=True,
+                stream_options={"include_usage": True},
+                **(
+                    {"temperature": 1, "top_p": 1, "stop": None}
+                    if GROQ_ENDPOINT
+                    else {}
+                ),
+                **self.effort,
+                **{self.token_limit: self.max_output},
+            ),
+            idle,
+        )
+      except asyncio.TimeoutError:
+        raise stalled() from None
+      chunks = stream.__aiter__()
+      while True:
+        try:
+          chunk = await asyncio.wait_for(chunks.__anext__(), idle)
+        except StopAsyncIteration:
+          break
+        except asyncio.TimeoutError:
+          with contextlib.suppress(Exception):
+            await stream.close()
+          raise stalled() from None
         reply.usage = chunk.usage or reply.usage
         if not chunk.choices:
           continue
@@ -1661,6 +2167,12 @@ class Agent:
             "\n\n--- Persistent /tmp/.ple_scratchpad/notes.md ---\n"
             + tools.clip(saved, 8000)
         )
+      gates = await self._gate_ledger()
+      if gates != tools.NO_GATES:
+        scratchpad_block += (
+            "\n\n--- Hard-gate ledger /tmp/.ple_scratchpad/gates.md ---\n"
+            + tools.clip(gates, 6000)
+        )
 
     messages[:] = (
         messages[:2]
@@ -1713,7 +2225,12 @@ async def solve(session: taskbridge.Session) -> str:
       f" mcp_servers={len(session.mcp_servers)}",
       file=sys.stderr,
   )
-  return await Agent(session).run()
+  agent = Agent(session)
+  try:
+    return await agent.run()
+  except (asyncio.CancelledError, taskbridge.Cancelled):
+    session.final_message = agent._with_final_lint_status(session.final_message)
+    raise
 
 
 if __name__ == "__main__":

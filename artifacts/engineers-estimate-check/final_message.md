@@ -1,0 +1,1 @@
+I'll start by exploring the workspace to understand the file structure and locate the relevant documents.

@@ -25,6 +25,7 @@ import posixpath
 import re
 from typing import Any
 
+import ifc_geometry
 import prompts
 import taskbridge
 
@@ -32,7 +33,22 @@ TOOL_RESULT_CHARS = int(os.environ.get("TOOL_RESULT_CHARS", "28000"))
 DIRECT_MCP_CHARS = 36_000
 MAX_TOOLS = 128
 SCRATCHPAD_PATH = "/tmp/.ple_scratchpad/notes.md"
+GATES_PATH = "/tmp/.ple_scratchpad/gates.md"
+NO_GATES = "(no hard-gate ledger saved yet)"
 MAX_IMAGE_BYTES = 4_500_000
+# Reads the scheduler's processor count and cgroup v1/v2 limits; prints key=value.
+RESOURCE_PROBE = (
+    # GNU nproc honors OMP_NUM_THREADS/OMP_THREAD_LIMIT; unset them to count CPUs.
+    'echo "nproc=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null'
+    ' || getconf _NPROCESSORS_ONLN 2>/dev/null)";'
+    ' echo "cpu_max=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null)";'
+    ' echo "cfs_quota=$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us 2>/dev/null)";'
+    ' echo "cfs_period=$(cat /sys/fs/cgroup/cpu/cpu.cfs_period_us 2>/dev/null)";'
+    ' echo "mem_max=$(cat /sys/fs/cgroup/memory.max 2>/dev/null)";'
+    ' echo "mem_v1=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)";'
+    " echo \"mem_total=$(awk '/^MemTotal:/{print $2*1024}' /proc/meminfo 2>/dev/null)\";"
+    ' echo "omp=${OMP_NUM_THREADS:-}"'
+)
 
 STRUCTURED_EXTS = frozenset({
     ".pdf",
@@ -136,6 +152,11 @@ READ_TOOLS = [
             "type": "integer",
             "description": "Optional 1-based page number for detailed PDF page extraction.",
         },
+        ifc_elements={
+            "type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2,
+            "description": "Two distinct IFC element names or GlobalIds. Return world bounds,"
+                           " sizes, box-centre delta, and signed overlap in metres.",
+        },
     ),
     _tool_spec(
         "view_image",
@@ -161,7 +182,8 @@ READ_TOOLS = [
     ),
     _tool_spec(
         "read_notes",
-        "Read persistent engineering working notes saved in /tmp/.ple_scratchpad/notes.md.",
+        "Read persistent engineering working notes and the hard-gate ledger"
+        " saved in /tmp/.ple_scratchpad/.",
         [],
     ),
 ]
@@ -188,6 +210,18 @@ WRITE_TOOLS = [
         old_text={"type": "string"},
         new_text={"type": "string"},
         replace_all={"type": "boolean"},
+    ),
+    _tool_spec(
+        "save_gates",
+        "Replace the hard-gate ledger at /tmp/.ple_scratchpad/gates.md. Write a"
+        " Markdown table with one row per hard constraint or explicit pass/fail"
+        " threshold: gate | governing source and clause | limit with units |"
+        " final deliverable value with units | margin | PASS/FAIL/UNVERIFIED |"
+        " verified by (independent script or reader run on the exported file)."
+        " The ledger survives context compaction and is shown to QA/QC as the"
+        " engineer's claims to test.",
+        ["content"],
+        content={"type": "string"},
     ),
     _tool_spec(
         "save_notes",
@@ -220,17 +254,21 @@ MCP_SEARCH_TOOLS = [
     ),
 ]
 
-_INSPECT_SCRIPT = r"""
+_INSPECT_SCRIPT = ifc_geometry.PROBE_SCRIPT + r"""
 import collections, io, json, os, re, shutil, subprocess, sys, xml.etree.ElementTree as ET, zipfile
 
 req = json.loads(sys.stdin.read())
 path = req["path"]
 page_num = req.get("page")
+ifc_elements = req.get("ifc_elements")
 
 if not os.path.exists(path):
     print(f"error: file not found: {path}")
-    sys.exit(0)
+    sys.exit(1 if ifc_elements else 0)
 if os.path.isdir(path):
+    if ifc_elements:
+        print(f"error: IFC world geometry requires a file, not a directory: {path}")
+        sys.exit(1)
     entries = sorted(os.listdir(path))
     print(f"Directory {path} ({len(entries)} entries): {entries[:100]}")
     sys.exit(0)
@@ -498,7 +536,8 @@ elif ext == ".pdf":
             for b in blocks[:200]:
                 x0, y0, x1, y1, btxt = b[0], b[1], b[2], b[3], str(b[4]).strip()
                 if btxt:
-                    out.append(f"  [{x0:.1f},{y0:.1f}..{x1:.1f},{y1:.1f}] {re.sub(r'\\s+', ' ', btxt)}")
+                    text = re.sub(r"\s+", " ", btxt)
+                    out.append(f"  [{x0:.1f},{y0:.1f}..{x1:.1f},{y1:.1f}] {text}")
             if len((pg.get_text('text') or '').strip()) < 25 and len(pg.get_images()) > 0 and shutil.which("tesseract"):
                 pix = pg.get_pixmap(dpi=200)
                 tmp_png = "/tmp/.ple_inspect_ocr.png"
@@ -569,6 +608,26 @@ elif ext == ".ifc":
     try:
         import ifcopenshell
         model = ifcopenshell.open(path)
+        if ifc_elements:
+            pair = []
+            elements = model.by_type("IfcElement")
+            for selector in ifc_elements:
+                matches = [e for e in elements if selector in (e.GlobalId, e.Name)]
+                if len(matches) != 1:
+                    print(f"error: IFC selector {selector!r} matched {len(matches)} elements; use a unique GlobalId")
+                    sys.exit(1)
+                pair.append(matches[0])
+            if pair[0] == pair[1]:
+                print("error: IFC pair must identify two different elements")
+                sys.exit(1)
+            try:
+                result = ifc_world_pair(pair)
+            except (RuntimeError, ValueError) as exc:
+                print(f"error: IFC world geometry unavailable: {exc}")
+                sys.exit(1)
+            result["relationship"] = ifc_box_relationship(result["signed_box_overlap_xyz"])
+            print(f"IFC world geometry in metres ({path}):\n{json.dumps(result, indent=2)}")
+            sys.exit(0)
         counts = collections.Counter(e.is_a() for e in model)
         psets = sorted({p.Name for p in model.by_type("IfcPropertySet") if getattr(p, "Name", None)})
         buildings = [getattr(b, "Name", "") for b in model.by_type("IfcBuilding")]
@@ -580,6 +639,9 @@ elif ext == ".ifc":
         ]
         print("\n".join(out))
     except ImportError:
+        if ifc_elements:
+            print("error: IFC world geometry unavailable; ifcopenshell geometry support is required")
+            sys.exit(1)
         raw = open(path, "r", errors="replace").read()
         ents = collections.Counter(re.findall(r"=\s*(IFC[A-Z0-9_]+)\s*\(", raw))
         print(f"IFC {path} ({size} bytes, raw STEP): classes={dict(ents.most_common(30))}")
@@ -799,6 +861,81 @@ class MCPServer(taskbridge.MCPClient):
     return f"error: {text}" if result.get("isError") else text
 
 
+def _positive_number(value: str | None) -> float | None:
+  try:
+    number = float(value) if value else None
+  except ValueError:
+    return None
+  return number if number is not None and number > 0 else None
+
+
+def summarize_resources(probe_output: str) -> str:
+  """Describes usable CPUs and memory from `RESOURCE_PROBE` output, or ""."""
+  values = {}
+  for line in probe_output.splitlines():
+    key, sep, value = line.partition("=")
+    if sep:
+      values[key.strip()] = value.strip()
+
+  visible = _positive_number(values.get("nproc"))
+  quota = None
+  cpu_max = values.get("cpu_max", "").split()
+  if len(cpu_max) == 2 and cpu_max[0] != "max":
+    limit, period = _positive_number(cpu_max[0]), _positive_number(cpu_max[1])
+    quota = limit / period if limit and period else None
+  if quota is None:
+    limit = _positive_number(values.get("cfs_quota"))
+    period = _positive_number(values.get("cfs_period"))
+    quota = limit / period if limit and period else None
+  cpus = min(c for c in (visible, quota) if c) if (visible or quota) else None
+
+  memory_limits = [
+      _positive_number(values.get(key))
+      for key in ("mem_max", "mem_v1", "mem_total")
+  ]
+  # cgroup v1 reports "no limit" as a huge sentinel near 2**63.
+  memory = min(
+      (m for m in memory_limits if m and m < 2**60), default=None
+  )
+  if cpus is None and memory is None:
+    return ""
+
+  parts = []
+  if cpus is not None:
+    workers = max(1, int(cpus + 1e-9))
+    cpu_text = f"{cpus:g} usable CPU(s)"
+    if visible and quota and quota < visible:
+      cpu_text += (
+          f" (CPU quota; os.cpu_count()/nproc report {int(visible)}, which"
+          " overstates it)"
+      )
+    parts.append(
+        f"{cpu_text}. Run at most {workers} CPU-bound worker process(es) at"
+        f" once (e.g. multiprocessing.Pool({workers})) for independent cases."
+    )
+  if memory is not None:
+    parts.append(
+        f"Memory limit about {memory / 2**30:.1f} GiB; keep headroom per worker."
+    )
+  if values.get("omp"):
+    parts.append(
+        f"OMP_NUM_THREADS={values['omp']}, so numerical libraries do not"
+        " multithread on their own."
+    )
+  return "Container resources: " + " ".join(parts)
+
+
+async def detect_resources(session: Any) -> str:
+  """Probes the task container's CPU and memory limits; "" if unavailable."""
+  try:
+    result = await session.exec(RESOURCE_PROBE, timeout_sec=15)
+  except Exception:  # pylint: disable=broad-except
+    return ""
+  if not isinstance(result, dict) or result.get("timed_out"):
+    return ""
+  return summarize_resources(str(result.get("output") or ""))
+
+
 class ToolRegistry:
   """Manages container tools, file-write locking, scratchpad, and MCP tools."""
 
@@ -907,7 +1044,7 @@ class ToolRegistry:
   ) -> ToolOutput:
     """Executes tool `name` and returns a `ToolOutput`."""
     await self.session.log(f"{'[audit] ' if read_only else ''}{name} {json.dumps(args)[:400]}")
-    if read_only and name in ("write_file", "edit_file", "save_notes"):
+    if read_only and name in ("write_file", "edit_file", "save_notes", "save_gates"):
       return ToolOutput(f"error: {name} is disabled during read-only QA/QC audit")
     try:
       if name == "mcp_call":
@@ -946,7 +1083,9 @@ class ToolRegistry:
         )
       if name == "inspect_file":
         return ToolOutput(
-            clip(await self.inspect_file(str(args["path"]), args.get("page")))
+            clip(await self.inspect_file(
+                str(args["path"]), args.get("page"), args.get("ifc_elements")
+            ))
         )
       if name == "view_image":
         return await self.view_image(
@@ -978,8 +1117,12 @@ class ToolRegistry:
                 str(args["content"]), bool(args.get("append", False))
             )
         )
+      if name == "save_gates":
+        return ToolOutput(await self.save_gates(str(args["content"])))
       if name == "read_notes":
-        return ToolOutput(clip(await self.read_notes()))
+        notes = await self.read_notes()
+        gates = await self.read_gates()
+        return ToolOutput(clip(f"{notes}\n\n--- Hard-gate ledger ---\n{gates}"))
       return ToolOutput(f"error: there is no tool named {name}")
     except taskbridge.TaskError as exc:
       return ToolOutput(f"error: {exc}")
@@ -995,14 +1138,24 @@ class ToolRegistry:
   async def bash(
       self, command: str, timeout_sec: Any, finish_margin: float
   ) -> str:
-    cap = int(self.session.limits.get("exec_timeout_sec") or 600)
+    cap = min(
+        int(self.session.limits.get("exec_timeout_sec") or taskbridge.MAX_TIMEOUT_SEC),
+        taskbridge.MAX_TIMEOUT_SEC,
+    )
     left = self.session.time_left()
     if left is not None:
       cap = min(cap, max(1, int(left - finish_margin)))
-    result = await self.session.exec(
-        command, taskbridge.positive_int(timeout_sec, 120, cap)
-    )
-    notes = " (timed out)" if result.get("timed_out") else ""
+    timeout = taskbridge.positive_int(timeout_sec, 120, cap)
+    result = await self.session.exec(command, timeout)
+    notes = ""
+    if result.get("timed_out"):
+      notes = (
+          f" (timed out after {timeout}s; later shell steps may not have run."
+          " For a background job, check its status or log now without sleeping"
+          " or relaunching it. Otherwise split the work"
+          + (f" or request a larger timeout_sec, up to {cap}s" if timeout < cap else "")
+          + ".)"
+      )
     if result.get("truncated"):
       notes += (
           " [output exceeded 100 KB; middle was truncated by evaluator—"
@@ -1055,14 +1208,28 @@ class ToolRegistry:
     )
     return numbered + footer
 
-  async def inspect_file(self, path: str, page: Any = None) -> str:
+  async def inspect_file(
+      self, path: str, page: Any = None, ifc_elements: Any = None
+  ) -> str:
     resolved = self.resolve(path)
     payload: dict[str, Any] = {"path": resolved}
     if page is not None:
       payload["page"] = taskbridge.positive_int(page, 1)
-    _, out = await self._run_container_py(
+    if ifc_elements is not None:
+      if (
+          not resolved.lower().endswith(".ifc")
+          or not isinstance(ifc_elements, list)
+          or len(ifc_elements) != 2
+          or any(not isinstance(item, str) or not item.strip() for item in ifc_elements)
+          or ifc_elements[0] == ifc_elements[1]
+      ):
+        return "error: ifc_elements requires an IFC file and two distinct element names or GlobalIds"
+      payload["ifc_elements"] = ifc_elements
+    code, out = await self._run_container_py(
         _INSPECT_SCRIPT, payload, timeout_sec=60
     )
+    if ifc_elements is not None and code != 0:
+      return f"error: IFC world-geometry inspection exited {code}: {out.strip()}"
     return out.strip() or f"(no output inspecting {path})"
 
   async def view_image(
@@ -1147,6 +1314,18 @@ class ToolRegistry:
           SCRATCHPAD_PATH, prefix + content, append=append
       )
     return f"saved engineering notes ({size} bytes in {SCRATCHPAD_PATH})"
+
+  async def save_gates(self, content: str) -> str:
+    async with self._write_lock:
+      size = await self.session.write_file(GATES_PATH, content)
+    return f"saved hard-gate ledger ({size} bytes in {GATES_PATH})"
+
+  async def read_gates(self) -> str:
+    try:
+      data = await self.session.read_file(GATES_PATH)
+    except taskbridge.TaskError:
+      return NO_GATES
+    return data.decode("utf-8", "replace").strip() or NO_GATES
 
   async def read_notes(self) -> str:
     try:

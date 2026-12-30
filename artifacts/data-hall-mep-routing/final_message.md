@@ -1,0 +1,1 @@
+Next I'll write `/tmp/ocr.py`, a glyph-clustering pass over the seven sheets that buckets connected components into clusters and saves them to `/tmp/clusters.pkl`, to decode the drawing text.
