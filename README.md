@@ -1,6 +1,6 @@
 # ple-harness: Phased Engineering Studio + Adversarial QA/QC Auditor
 
-Autonomous agent harness for **Physical-Engineering's Last Exam (PLE)**, configured for `google-cloud/gemini-3.8-flash`.
+Autonomous agent harness for **Physical-Engineering's Last Exam (PLE)**, configured for `google-cloud/gemini-4-hydrogen`.
 
 | File | Purpose |
 |---|---|
@@ -50,7 +50,7 @@ The [low-level design diagrams](./ARCHITECTURE.md) trace a sample task through t
 ## Configuring the model
 
 ```yaml
-model_api: google-cloud/gemini-3.8-flash
+model_api: google-cloud/gemini-4-hydrogen
 ```
 
 A `google-cloud/<id>` entry contains no API key; the harness reads the key from
@@ -94,7 +94,7 @@ To run `serve.py` directly on your host outside Docker:
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-MODEL_BASE_URL=http://localhost:4000/v1 MODEL_API_KEY=$MODEL_PROXY_KEY MODEL_NAME=gemini-3.8-flash PORT=8765 \
+MODEL_BASE_URL=http://localhost:4000/v1 MODEL_API_KEY=$MODEL_PROXY_KEY MODEL_NAME=gemini-4-hydrogen PORT=8765 \
     .venv/bin/python serve.py
 ```
 

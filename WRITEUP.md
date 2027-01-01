@@ -44,6 +44,6 @@ checks are not a substitute for the competition's external score.
 The committed dev-set artifacts (29/29 tasks) were generated with this exact
 harness using DeepSeek V4.1 Flash via a local OpenAI-compatible endpoint, and
 scored locally with Qwen 3.8 27B FP8 as the rubric/checks judge. The declared
-submission model is `google-cloud/gemini-3.8-flash`; local scores (mean 0.526)
+submission model is `google-cloud/gemini-4-hydrogen`; local scores (mean 0.526)
 are unofficial. `wiki_dump.sql` files contain per-run Wiki.js session-signing
 keys from disposable task containers, not real credentials.
