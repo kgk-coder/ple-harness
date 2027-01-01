@@ -1,0 +1,192 @@
+{
+ "ok": true,
+ "checks": [
+  {
+   "name": "Sc at design dsigma 900 psf (in)",
+   "expected": 5.42,
+   "recomputed": 5.4230704109583385,
+   "tol": 0.005,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "total predicted settlement Sc+Si (in)",
+   "expected": 6.32,
+   "recomputed": 6.323070410958339,
+   "tol": 0.005,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "sigma0 recomputed from unit weights (psf)",
+   "expected": 1684.8,
+   "recomputed": 1684.8000000000002,
+   "tol": 0.2,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "sigma0 on measured two-head regime (psf)",
+   "expected": 1809.6,
+   "recomputed": 1809.6,
+   "tol": 0.5,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "cv (ft2/day)",
+   "expected": 0.04092,
+   "recomputed": 0.040920081776640006,
+   "tol": 2e-05,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "Tv at 196 d",
+   "expected": 0.099,
+   "recomputed": 0.09901649417557336,
+   "tol": 0.0002,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "degree of consolidation U (%)",
+   "expected": 35.5,
+   "recomputed": 35.5065791037913,
+   "tol": 0.05,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "t50 (days)",
+   "expected": 390.0,
+   "recomputed": 389.95523242354204,
+   "tol": 1.0,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "t90 (days)",
+   "expected": 1679.0,
+   "recomputed": 1678.5890207876328,
+   "tol": 2.0,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "dsigma for 1.0 in Sc (psf)",
+   "expected": 140.3,
+   "recomputed": 140.2964123030307,
+   "tol": 0.15,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "dsigma left after Si (psf)",
+   "expected": 13.6,
+   "recomputed": 13.57266505682625,
+   "tol": 0.1,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "max monitored settlement MP-7 (in)",
+   "expected": 0.61,
+   "recomputed": 0.61,
+   "tol": 0.005,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "worst adjacent differential (in)",
+   "expected": 0.23,
+   "recomputed": 0.23000000000000004,
+   "tol": 0.005,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "worst 30 ft gauge differential (in)",
+   "expected": 0.278,
+   "recomputed": 0.27841921948822906,
+   "tol": 0.001,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "MP-7 last 14-day increment (in)",
+   "expected": 0.07,
+   "recomputed": 0.06999999999999995,
+   "tol": 0.005,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "MP-7 last rate (in/day)",
+   "expected": 0.005,
+   "recomputed": 0.005,
+   "tol": 5e-05,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "predicted adjacent-pair differential, 24 ft (F-C1/F-C5) (in)",
+   "expected": 0.97,
+   "recomputed": 0.9669559715347367,
+   "tol": 0.01,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "predicted 30 ft gauge differential (in)",
+   "expected": 1.05,
+   "recomputed": 1.044138060375957,
+   "tol": 0.01,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "widest monitored point spread (in)",
+   "expected": 0.3,
+   "recomputed": 0.3,
+   "tol": 0.005,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "widest monitored point spacing (ft)",
+   "expected": 35.4,
+   "recomputed": 35.38361202590826,
+   "tol": 0.1,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "CB-GEO-007 Sheet 3 adjacent-pair max (in)",
+   "expected": 0.08,
+   "recomputed": 0.08,
+   "tol": 0.001,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "CB-GEO-007 Sheet 3 E61 declared differential (in)",
+   "expected": 0.2,
+   "recomputed": 0.2,
+   "tol": 0.001,
+   "unit": "",
+   "ok": true
+  },
+  {
+   "name": "CB-GEO-007 Sheet 3 E61 gauge length (ft)",
+   "expected": 35.8,
+   "recomputed": 35.8,
+   "tol": 0.01,
+   "unit": "",
+   "ok": true
+  }
+ ],
+ "missing": [],
+ "sections": true,
+ "placeholders": []
+}

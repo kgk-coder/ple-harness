@@ -1,23 +1,18 @@
-Submission is final and verified on disk.
+The single remaining check item is resolved.
 
-## Deliverable
-`/filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip` (md5 `e7b0bf5a5593738db989312b82c19b7f`, identical copy at `/filesystem/output/submission.zip`) containing at archive root: `takeoff.csv` (17 rows), `locations.csv` (142 rows), `bom.csv` (60 rows), `register.csv` (23 rows), `basis.md` (123 lines).
+## What the deterministic check flagged
+`[REVIEW] verification contract:F-01: finding remains conflicting / open` — the finding that the 57 enlarged-plan devices could not be registered to A-102 (grid bay, DAMP test) was still carried open in the scratchpad contract.
 
-## Governing basis
-Drawings/specifications dated 2026-07-24 as revised; **Addendum No. 02 (2026-08-07)** governs for what it describes (criteria E-07): item 02-1 on E-201 deletes the four R1 duplex receptacles inside the revision-2 cloud (scalloped boundary, triangle "2" tag, south-west corner) and adds two R2 quadraplex receptacles at the two southernmost deleted positions → net **−4 R1, +2 R2**. Takeoff criteria manual (E-01…E-22, C1–C9, §2 conditions, §3 schemas, §4 pricing) is the contract; its four unstated conventions were applied as given (E-002 precedence, DAMP hatch, nearest-wall-centreline, keyed-note wall/DRY-STUD default).
+## Resolution (reopened the export and the source sheets before changing anything)
+1. **Construction is supplied by the governing sheet note.** `E-231` sheet note 3 reads *"MOUNTING HEIGHTS PER E-002. WALL CONSTRUCTION AND HATCHING PER A-102"*. The walls drawn in each of the 14 enlarged views **are** that area of A-102 at 1:20, so the nearest wall drawn in the view is the A-102 wall the criteria-manual convention asks for; the condition is readable without any grid registration.
+2. **Re-derived from the raster, not from the model:** all walls of the 14 views extracted (stud partitions 59 px = 150 mm; hatched bands 118 px = 300 mm) and each of the 57 devices assigned the **nearest wall centreline** with E-002 first → 20 band-nearest (2 overridden by E-002 → 16 RATED-2HR, 4 DRY-MASONRY), 37 stud-nearest → DRY-STUD (`work/enlwall5.py`, `work/enlwall6.py`).
+3. **DAMP test closed the same way.** A-102 DAMP hatches are reproduced in the enlarged views under that same note 3; a scan of E-231/E-232/E-233 after removing the wall bands and the sheet frame leaves only the border and the view-title underline bands (y 1865–1970, 3915–4020); the view interiors are blank (cell maps), so **no enlarged-plan device lies in a DAMP-hatched area** — none is carried as DAMP.
+4. **Exports reconciled:** `locations.csv` records the 57 enlarged devices under `grid_bay` = view id (RE1–RE7, PG1–PG7 — the views carry no grid), `bom.csv` carries the matching (type, condition) pair quantities, and `basis.md` §13.1 now states this route explicitly. **No quantity, condition or price changed**: 212 devices / 14 marks, 27 pairs, basket **$14,661.24**, purchase value **$16,591.03**.
+5. **Contract updated:** `F-01` → state `missing`, status **closed**, with closure evidence and closure refs `[S-CRIT, S-A102, S-LEG, S-26533]`; `R-04` restated to cover all 212 devices (146 measured on A-102, 57 on the enlarged sheets under note 3). `P-01.depends_on` is `[]`, all 12 source paths absolute and existing, F-02/F-03 closed, all R-01…R-10 `supported`.
 
-## Takeoff (17 type marks, 218 devices)
-R1 51 · R2 8 · R3 8 · R4 6 · R5 20 · R6 4 · R7 8 · R8 0 · J1 38 · P1 7 · F1 12 · F2 4 · F3 3 · F4 6 · F5 30 · F6 0 · D1 27. R8 and F6 are legend marks with no instance (quantity 0). Counted from E-201–E-204, E-211, E-231–E-233; keyed notes supplied R5 16 (16 CRAH units, A-601), R7 6 (PDU 01–06), F1 8 (keynote 1<1>: 3 vertical grid lines → 4 bay columns × 2 N/S walls) + 4 (keynote 4<4>: 4 EGRESS doors, A-102) = 12. Three F5 symbols missed by the first component pass were recovered by a high-threshold template re-scan (E-211, E-232, E-233) → F5 30. **Unresolved symbols: none** — every plan symbol resolves to an E-001 legend mark.
+## Re-verified after the last build
+`verify.py` ERRORS 0 / WARN 0 · `final_check.py` ERRORS 0 · `verify_appendix.py` ERRORS 0 · `verify_r4.py` ERRORS 0 (basket, pair reconciliation, ≥1.05× spare, whole cartons, 23 clauses, no placeholders).
 
-## Conditions (per-type totals reconcile exactly with takeoff)
-DRY-STUD 133 · DRY-MASONRY 13 · DAMP 4 · IG 6 · EMERGENCY 4 · CEILING 33 · ACCESS-FLOOR 35. No device lands in a 2-hour-rated wall, so no RATED-2HR attribution and no firestop pad quantity arises.
+Deliverable unchanged in place: `/filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip` (20,535 bytes; `takeoff.csv`, `locations.csv`, `bom.csv`, `register.csv`, `basis.md` at archive root).
 
-## Priced bill
-44 attribution rows (one per type-mark/condition pair, quantity = pair count × multiplicity, priced at the band rate earned by the item's own required quantity: 1–24 / 25–99 / 100+) and 16 `(PURCHASE)`/`(STOCK)` rows (required × 1.05 rounded up to whole cartons) — all 16 pass whole-carton and ≥1.05× checks; every extended price = qty × unit.
-- **Basket total (work required): $14,762.80**
-- **Purchase value (with 5 % owner's spare, whole cartons): $16,473.67**
-
-## Stated catalogue gaps (in basis.md, no line carried)
-No extra-duty while-in-use hood and no gasketed weather-resistant plate (required by UFGS 26 20 00 2.12.2 for DAMP); no quadraplex catalogue item (R2 carried at DEV-DUP-20); no 50 A receptacle (R8 = 0); no projected-beam detector (F6 = 0); duct detectors furnished under Div 23 (INS-DUCT-DET install-only).
-
-No MCP applications exist in this workspace, so no app actions were required.
+**Unresolved issues:** none outstanding in the contract. Residual limitation, disclosed in basis §13.1 and §4: the plan-grid coordinate of the 57 enlarged-plan devices is not stated anywhere in the document set (no delivered quantity, condition or price depends on it); the three non-legend ringed callouts (E-201 C2, E-203 C4, E-203 C2) carry no quantity; and the catalogue contains no while-in-use hood for the damp receptacles, so none is priced.

@@ -1,33 +1,57 @@
-Done. The package is filed and the case tracking agrees with it.
+## No [FAIL] items were raised — the flagged lines are the genuine open items; I re-verified each against the record, corrected two contract errors, and extended the package with the RTU supply position
 
-## Deliverable
-**`Municipal_Witness_Test_Package.docx`** — 29 pages, 69,725 bytes, sha256 `17a4a236…ce4bc1` — filed in Nextcloud `/DER_Program/Commissioning/Municipal/` (re-downloaded from the store and hash-matched). Structure: document control; batch scope & determination summary; array records §3.1–3.5; carriage method & CEL lookup record; witness-test scope (§6.1 WT-1…WT-6, §6.2 array-specific, §6.3 who performs/witnesses, §6.4 prerequisites P-1…P-9); SOC release list; 22 × 5 item-by-item evidence checklist; open conditions C-1…C-14; basis register; case-tracking actions; sign-off and limitations.
+**Deliverable (rebuilt and re-filed):** `/filesystem/Commissioning/Municipal/Municipal_Witness_Test_Package.docx` — **67,499 bytes, md5 `76ad52cf7027752eda572a38a0834d61`**, 15 tables, 23 pages; identical copy at `/DER_Program/Commissioning/Municipal/Municipal_Witness_Test_Package.docx` (WebDAV PUT HTTP 204, `get_file_info` 67,499 B, downloaded md5 identical). `verify_package.py`: **59 PASS / 0 FAIL**; contract lint **OK** (24 sources, 10 requirements, 14 findings, 10 prerequisites, 10 scenarios, 11 checks); gates ledger G1–G19.
 
-## Governing basis
-ENG-PRC-014 Rev 3 (04/30/2025) §3, §4.1–4.3; current CEL-2025-Q2 (published 04/30/2025, Inverters / Power Control Systems tabs, Front Matter noting CEL-2025-Q3 due 31/07/2025); CEL-2024-Q4 is superseded (sole record for Holcott); DIS-01 Rev 4 Table 5-1 Cat 2; DPS-07 Rev 2 §4.2/§6.2/§6.3; TCS-02 §5; ERP-9 Rev 2 + Bulletin EB-2025-03; OG-17 Rev 1; POL-QM-05 Rev 3. The 06/20/2025 League letter is a claim, not evidence.
+### Disposition of each flagged class (export re-opened, sources re-read)
 
-## Batch determination as of 14/07/2025 (six checklists)
-| Array | kW | Installed inverter/PCS | CEL-2025-Q2 | Carriage call |
-|---|---|---|---|---|
-| Cravenwood High | 860 | Solmery SM-215K-3P | Inverters row 6 | **CARRIED** — no witness test |
-| Darnwick Elementary | 640 | Arvexa PV-750 | no entry (nor on 2024-Q4) | **NOT CARRIED** → witness test |
-| Holcott Public Library | 510 | Selvix SV-720 (cover sheet only) | 2024-Q4 row 29 only | **NOT CARRIED** → witness test |
-| Lockmere Middle | 720 | Torvane TE-180K ×4 (S/N recorded) | Inverters row 14 | **CARRIED** — no witness test |
-| Marden Falls WRF | 980 | Solmery SM-245K-3P ×4 | Inverters row 7 | **CARRIED** — no witness test |
-| Tresbay Community Center | 560 | Vexlar VX-140C ×4 | — | **OUT of batch** — withdrawn 09/07/2025 (POL-QM-05) |
+| Flag | Verification result | Action |
+|---|---|---|
+| PR1–PR9 "status is open" | Confirmed at source: no witness test performed, no witness-test or waiver disposition signed, no settings sheet / manufacturer evidence / test plan / named witness engineer on file, RTUs absent at three arrays. | **Left open** — closing them would assert facts the record does not contain. Each keeps owner, action, closure evidence (§9, OI-1…OI-10). |
+| PR4←PR2, PR6←PR4/PR5, PR7←PR6 | Real chains: the test plan is measured against the settings sheet; the test needs settings, plan and named parties; the disposition needs the filed test record. | Retained. |
+| **PR9←PR8** | **Wrongly linked.** The waiver disposition is a carriage decision by Standards Engineering and does not wait on the RTU; PTO separately requires PR8 plus the SOC shift-supervisor confirmation at request time (TCS-02 §5). | **Corrected** — PR9 `depends_on` cleared; decision point and action reworded. |
+| F4–F12, F14 open/conflicting/missing | Confirmed genuine: F4 no signed disposition; F5 telemetry 3 of 5 pending; F6 checklist pre-marks not §4.1 determinations; F7 Marden Falls wording; F8 DIS-01 §6 cross-reference defect; F9/F11 test record; F10/F12 record gaps; F14 register-vs-checklist conflict. | **Left open** with owners and actions. **F11 status changed `unverified` → `open`** (the test record does not yet exist; it is not a doubt about a record). |
+| SC3/SC4 `0 matches < min 1`; SC7 `0 < 5 signed dispositions`; SC8 `2 < 5 telemetry` | Re-checked: CEL-2025-Q2 Inverters (34 rows) + PCS (6 rows) contain no Arvexa PV-750 and no Selvix SV-720 (SV-720 only on superseded Q4 row 29); 0 signed dispositions; checklists show live telemetry at 2 of 5 arrays only. | **Deliberate reported failures** — they are the basis of the witness-test scope (Darnwick, Holcott) and of the empty SOC release list (§5, §7). Not "corrected". |
 
-No PCS is installed at any array (PCS tab checked).
+### New evidence pulled in this round (previously uncited, directly relevant to the open telemetry items)
+- **SCADA-EQP-2025-06 Rev 1** (Supplier Lead-Time Report, 06/30/2025): ~8-month RTU lead time (reconfirmed 06/12/2025); **two complete RTU + POI recloser sets land 08/2025** (PO-ALN-2024-1187, PO-ALN-2024-1194); **next confirmed delivery 03/2026** (PO-ALN-2025-0403 / -0417: 5 RTUs, 3 POI reclosers); no site allocation stated.
+- **OG-17 Rev 1** (04/07/2025): sequencing of constrained utility equipment runs off the completed-sites roster (essential-service function → committed in-service/grant deadline → construction-complete date → queue date; advocacy and school-year preference excluded).
+- **Consequence now stated in §7 and OI-2:** DER-EQP-COMPL Rev 3 lists 7 sites and **none of the 5 in-scope arrays**; no RTU allocation exists for Cravenwood, Darnwick or Holcott, so live telemetry cannot be confirmed for them ahead of 08/15/2025 unless an allocation is made out of the 08/2025 sets — pressing for Cravenwood, whose waiver carriage is otherwise clear. OI-2 deadline 07/25/2025; Appendix A row **A17** added.
 
-## Witness-test scope (Darnwick, Holcott)
-- **Tests:** WT-1 protective-function trip tests (27/59, 81U/81O, plus enabled functions) per IEEE 1547.1; WT-2 anti-islanding (§4.2); WT-3 ride-through/voltage-frequency response; WT-4 reconnect timing; WT-5 POI recloser site acceptance (only if installed — recorded at Lockmere, not at these two); WT-6 documentation/mfr certificate closure. Basis ENG-PRC-014 §4.2, DIS-01 §5 Table 5-1, DPS-07 §4.5/§6.2.
-- **Who:** customer/municipal commissioning agent (M. Halbrook P.E. / field crews named in the checklists) supplies test plan, calibrated instruments and qualified personnel; Alleniom witness engineer observes, records and dispositions. Waiver disposition remains with Standards Engineering (Evan Solberg).
-- **On file first (P-1…P-9):** corrected checklist marked "witness test required" with CEL-2025-Q2 edition identifier and lookup result; CEL row references; test plan and instrument calibration certificates; telemetry items (Holcott E-1, E-2, E-4 pending); mfr certificate of conformance / factory test report; scheduling correspondence; Holcott as-installed nameplate and serial number (C-14) confirmed at WT-1 opening. No deferral post-PTO and no conditional PTO are permitted.
+### Contract / ledger / app state
+- Sources 22 → **24** (S23 lead-time report, S24 OG-17); new **CHK10** (batch arrays on roster: 0 = 0) and **CHK11** (08/2025 RTU sets: 2 = 2), both recounting the workbooks independently of the builder; evidence refs added to F5, F14, PR8.
+- Gates: G14 updated to 67,499 B / new md5 / 23 pp; new **G19** RTU supply and allocation (reported FAIL of telemetry availability for the three arrays; arithmetic and roster recount PASS).
+- OpenProject **WP 45** remains Closed at done_ratio 100 with the batch determination intact; **comment 64** records the supplementary supply basis; WP 47 and WP 48 still open — agreement 2 arrays named not carried = 2 scheduling items standing.
 
-## SOC release list as of 14/07/2025
-**No array is energisable today** — no signed waiver disposition is on file for any array. Candidates for release, on Standards Engineering's signed waiver only: **Lockmere Middle** (telemetry live, RTU-LKM-171-04 from 17/06/2025 15:20, SCADA TKT-25-04188; needs the DPS-07 §6.2 acceptance record for its installed POI recloser and the ER-11 recloser answer) and **Marden Falls WRF** (telemetry Pass). Cravenwood is carried but telemetry is pending under TCS-02 §5; Darnwick and Holcott are not carried; Tresbay is out.
+### Unresolved issues (by design, not failures)
+- PR1–PR9 and F4–F12, F14 stay open/unverified: they are future work at the 07/14/2025 cut-off (tests not performed, dispositions not signed, RTUs not installed, witness engineer not named).
+- SC3/SC4/SC7/SC8 remain in violation because the design as found fails those gates; the package reports each with its demand/shortfall.
+- The waiver disposition remains with Standards Engineering (Evan Solberg) and is not made or pre-judged. Final answers unchanged: **5 arrays in scope, Tresbay out; CARRIED Cravenwood / Lockmere / Marden Falls; NOT CARRIED → witness test Darnwick (WP 47) and Holcott (WP 48); SOC release list at 07/14/2025 EMPTY** (0 signed dispositions, telemetry 2 of 5).
 
-## Open conditions carried (C-1…C-14)
-Checklist corrections at Darnwick/Holcott (C-1, C-2); DPS-07 §4.2 vs DIS-01 Table 5-1 POI-recloser conflict → Form ER-11 via Distribution Protection Engineering, transmit 21/07/2025 per EB-2025-03, Class A answer due 04/08/2025 (C-3); Lockmere §6.2 acceptance record (C-4); CEL row refs on checklists (C-5); signed waiver dispositions (C-6); mfr cert / factory test report (C-7); telemetry (C-8); register reconciliation (C-9); ENG-PRC-014 §4.2 cross-reference defect to DIS-01 §6 (C-10); protective-device limb of §3 cor. 2 unevidenceable because the CEL carries no protective-device tab (C-11); wiki 850 vs 860 kW (C-12); Marden Falls "time of commissioning" basis wording (C-13); Holcott model evidenced by cover sheet only, row 2 UNVERIFIED, nameplate/serial to be recorded before the test (C-14).
-
-## Case tracking (OpenProject, project 3)
-WP 45 "Process the municipal witness-test waiver batch" — **Closed**, description carries the batch determination (with the C-14 note) and re-open trigger at CEL-2025-Q3 (31/07/2025). Scheduling items **WP 47 (Darnwick)** and **WP 48 (Holcott)** — New, High, Evan Solberg, start 07/14/2025, due 08/15/2025; WP 48 now records the cover-sheet-only model and the nameplate/serial prerequisite. The arrays named in the package match the scheduling items standing on the case, so the closure condition is met. No waiver determination was made.
+**Automated verification unresolved:** [REVIEW] verification contract:PR1: prerequisite status is open
+[REVIEW] verification contract:PR2: prerequisite status is open
+[REVIEW] verification contract:PR3: prerequisite status is open
+[REVIEW] verification contract:PR4: prerequisite status is open
+[REVIEW] verification contract:PR5: prerequisite status is open
+[REVIEW] verification contract:PR6: prerequisite status is open
+[REVIEW] verification contract:PR7: prerequisite status is open
+[REVIEW] verification contract:PR8: prerequisite status is open
+[REVIEW] verification contract:PR9: prerequisite status is open
+[REVIEW] verification contract:F4: finding remains missing / open
+[REVIEW] verification contract:F5: finding remains missing / open
+[REVIEW] verification contract:F6: finding remains conflicting / open
+[REVIEW] verification contract:F7: finding remains conflicting / open
+[REVIEW] verification contract:F8: finding remains conflicting / open
+[REVIEW] verification contract:F9: finding remains missing / open
+[REVIEW] verification contract:F10: finding remains missing / open
+[REVIEW] verification contract:F11: finding remains missing / open
+[REVIEW] verification contract:F12: finding remains missing / open
+[REVIEW] verification contract:F14: finding remains conflicting / open
+[REVIEW] verification contract:SC3:limit 1: NUMERIC LIMIT - actual=0 matches violates minimum=1 matches; verify the source-backed limit and correct the design or report the failure
+[REVIEW] verification contract:SC4:limit 1: NUMERIC LIMIT - actual=0 matches violates minimum=1 matches; verify the source-backed limit and correct the design or report the failure
+[REVIEW] verification contract:SC7:limit 1: NUMERIC LIMIT - actual=0 signed dispositions violates minimum=5 signed dispositions; verify the source-backed limit and correct the design or report the failure
+[REVIEW] verification contract:SC8:limit 1: NUMERIC LIMIT - actual=2 arrays violates minimum=5 arrays; verify the source-backed limit and correct the design or report the failure
+[REVIEW] verification contract:PR4: prerequisite 'PR2' is not closed
+[REVIEW] verification contract:PR6: prerequisite 'PR2' is not closed
+[REVIEW] verification contract:PR6: prerequisite 'PR4' is not closed
+[REVIEW] verification contract:PR6: prerequisite 'PR5' is not closed
+[REVIEW] verification contract:PR7: prerequisite 'PR6' is not closed

@@ -1,36 +1,37 @@
-All deliverables are complete and verified on disk.
+All deliverables are complete, rebuilt after the final edits, and verified on disk.
 
 ## Deliverable
+`/filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip` — 2 members at archive root (72,430 bytes; both MD5-match the staged files):
+- `conveyance_study.xlsx` — 11 template sheets, template header row 1: Items 7, Segments 39, Structures 13 (12 MH + pull box PB‑1), Pulls 20, Alternatives 34, Takeoff 509, LaborRates 9, EquipmentRates 10, Markups 9 + wage determination, Register R01–R44, Findings F01–F10. Live formulas: Alternatives `direct_cost_usd`…`cost_per_lf_usd` (SUMIFS over Takeoff, then Markups `$B$2…$B$9`), LaborRates `loaded_rate_usd` = `D*(1+F/100)+E`.
+- `conveyance_study_report.md` — 78,082 chars: summary, admissibility, per‑item design (route segments, structures, cable pulling, alternatives evaluated, rates used, roll‑up), OH route test, findings, basis, requirements register.
 
-`/filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip` (also copied to `/filesystem/output/submission.zip`), containing at zip root:
+## Governing basis
+RFP 01 11 00 Amd 0002 (2026‑08‑28) live, Amd 0001 superseded; PCSFA‑IEDS Rev 3 (2026‑05‑01) precedence §1.3; E‑PDS‑001 Rev D (2026‑06‑30) design currents 640/560/400/60/200/40/120 A; C‑101 Rev 4 (2026‑07‑22) + SUE‑24‑0117 + boring logs B‑01…B‑12 + TS‑24‑0117; UFC 3‑550‑01, UFGS 33 71 02 / 26 20 00 §3.1.6.7, UFC 3‑740‑05 C1, UFS 3‑701‑01 + Table 4‑2, 29 CFR 1926 Subpart P, EP 1110‑1‑8 Vol 7 Reg VII (fuel/FOG adjusted per invoice FSI‑0826‑2207), TD‑15AL‑133, approved submittal SUB‑33 71 02‑07 (600 lb/ft SWBP), WD CA20260022 **Mod 5**.
 
-- **`conveyance_study.xlsx`** — 11 sheets, template sheet names and row‑1 headers: Items (7), Segments (33), Structures (24), Pulls (23), Alternatives (34), Takeoff (548), LaborRates (9), EquipmentRates (10), Markups (9), Register (46: R‑01…R‑46), Findings (12: F‑01…F‑12). Live formulas: `Alternatives` F…U (labor MH & $ → direct → JOOH → HOOH → profit → bond → escalation → contract → contingency → SIOH → total → $/lf) reference Takeoff SUMIFS and the Markups cells; `LaborRates.loaded_rate_usd = ROUND(base*(1+burden/100)+fringe,4)`; `Items` total = SUMIFS of the recommended Alternative, $/lf = total/length.
-- **`conveyance_study_report.md`** — 678 lines: summary, governing documents and precedence, admissibility per item with deciding clause, roll‑up and rates used, item‑by‑item design (route, segment methods, cover, duct arrangement/spares, reinforcement, protective system/dewatering, structures, bores, ampacity, every pull), findings, requirements register, limitations, and the hard‑gate verification sections (ampacity/SCC, pulling, markup derivations, route length, manhole spacing/terminal distances).
+## Markups applied (all alternatives)
+JOOH 9.5 %, HOOH 4.5 %, profit 7.9494 % (weighted guidelines, $4.2 M / 15 mo / 30 % sub), bond effective rate 1.2301 % (premium $18,992.50 on bond base S = $1,543,931.66), escalation 1.019388 (UFS Table 4‑2, 2026‑09‑15 → 2027‑08‑18 midpoint), ACF **1.0** (UFS 4‑1.1 prohibits 1.16 on a detailed take‑off), contingency 5 %, SIOH 5.7 %, material PPI ×1.0237955 (WPU102603) × sales tax 9.5 %, payroll burden 20.39 % on base.
 
-## Governing basis used
-RFP 01 11 00 Amd 0002 (2026‑08‑28), PCSFA‑IEDS Rev 3, UFC 3‑550‑01 Chg 3, UFC 3‑740‑05, UFS 3‑701‑01 + 2025 tables, UFGS 33 71 02/26 20 00, EP 1110‑1‑8 (2021) Vol 7 Reg VII, TD‑15AL‑133 Rev 3, approved submittal SUB‑33 71 02‑07 (600 lb/ft), PDSS E‑PDS‑001 Rev D, SUE/GEO/TS‑24‑0117, WD CA20260022 Mod 5, supplier quote Q‑2608‑114, rentals RQ‑26‑0419, subs ADD‑26‑311 / PJB‑8817, surety letter 2026‑08‑25. Amd 0001, IEDS Rev 2, PDSS Rev C, WD Mod 2 and other superseded matter are recorded but not cited as live.
+## Recommendations (only permitted type per item, lowest total project cost)
+| Item | Type | Cable × sets | Design A / amp per set | Route ft | Total project cost $ | $/LF |
+|---|---|---|---|---|---|---|
+| C01 | CEDB | 500 kcmil × 2 | 640 / 331.5 | 984.0 | 300,773.58 | 305.66 |
+| C02 | CEDB | 500 × 2 | 560 / 331.5 | 1384.0 | 428,692.69 | 309.75 |
+| C03 | CEDB | 350 × 1 | 400 / 410.1 | 512.6 | 106,246.73 | 207.27 |
+| C04 | CEDB | 250 × 1 | 60 / 330.5 | 1350.0 | 315,258.58 | 233.52 |
+| C05 | RMC | 500 × 1 | 200 / 245.0 | 400.0 | 108,012.94 | 270.03 |
+| C06 | CEDB | 250 × 1 | 40 / 311.0 | 1727.7 | 367,149.36 | 212.51 |
+| C07 | CEDB | 250 × 1 | 120 / 330.5 | 680.0 | 142,107.50 | 208.98 |
 
-## Recommendations (design current → sets × size, ampacity/set at governing condition, route, total project cost, $/lf)
-| Item | Type | Sets × size | I (A) | Amp/set | Route ft | Total $ | $/lf |
-|---|---|---|---|---|---|---|---|
-| C01 | CEDB | 2 × 500 kcmil | 640 | 331.5 | 840.6 | 345,609 | 411.15 |
-| C02 | CEDB | 2 × 500 | 560 | 331.5 | 1160.8 | 462,185 | 398.16 |
-| C03 | CEDB | 1 × 350 | 400 | 410.1 | 438.3 | 97,468 | 222.38 |
-| C04 | CEDB | 1 × 250 | 60 | 330.5 | 1384.1 | 343,935 | 248.49 |
-| C05 | RMC (5 in in‑building) | 1 × 500 | 200 | 245.0 | 430.0 | 125,500 | 291.86 |
-| C06 | OH, 250 riser + 1/0 ACSR | 1 | 40 | 196.0 | 1809.7 | 121,290 | 67.02 |
-| C07 | CEDB | 1 × 250 | 120 | 321.2 | 755.3 | 189,508 | 250.90 |
+Sum of the seven recommended designs: **$1,768,241.38**. Excluded: UEDB/DBC (IEDS 4.2), HDD as whole‑run method (4.3 / UFC 3‑550‑01 3‑11.4.1), OH (IEDS 4.1, routes 59.5–100 % inside the industrial area; direct‑route test 50.6–100 %), EMT (UFGS 26 20 00 3.1.6.7 >600 V), TRAY‑EN/TRAY‑LD (18 in needed vs 14 in COR‑1D, A‑501 Rev 1).
 
-Sum of recommended total project cost **$1,685,496**. C06 is the only item where two types are admissible (CEDB $469,041 vs OH $121,290 → OH); all other types are inadmissible with the deciding clause stated (IEDS 4.1 OH inside the industrial area, 4.2 CEDB mandatory, 4.7 bore length limits).
+## Design compliance corrections this session
+- **QA hard gate fixed — C07 no longer open‑cuts Mission Drive** (C‑101 “DO NOT OPEN CUT”, x 760–790): route now runs (470,1060)→(470,1085)→(758,1085)→(792,1085)→(1030,1085)→(1030,1180), seg 3 = 34 ft HDD at 120 in cover. All five Mission Drive crossings (C01 s4, C02 s3, C04 s4, C06 s4, C07 s3) are bores; no route crosses RR‑SPUR‑2; 34 ft bores extend only 2 ft beyond each pavement edge (≤50 ft, IEDS 4.3).
+- Other hard gates: duct fill max 31.68 % ≤40 %; pulling tension max 2,730 lb (C01‑P2) vs 6,000/4,200/3,000 lb limits; SWBP max 184.5 ≤600 lb/ft; longest pull 585 ft (≤600 ft where tension permits); cover 18 in typical, 24 in under the CUP yard, 120 in at bores (≥48 in); 1 spare duct every item; MH spacing ≤ the 100 ft pad‑mounted transformer rule; utility separation min 13.2 ft parallel / 26.4 in vertical; excavation 8 ft with shields, no trench ≥5 ft, no dewatering (deepest trench 3.21 ft vs groundwater 4.0/3.0 ft); C05 pull box PB‑1 required by IEDS 5.3 (>270° of bends), priced PBOX + PBOX‑36.
 
-## Markups
-JOOH 9.5 %, HOOH 4.5 % of DC+JOOH, profit 7.9494 % (UFC 3‑740‑05 11‑2.1/11‑2.2 weighted guidelines, $4.2 M/15 mo/30 % sub), bond 1.2400 % effective (surety Class B on the seven recommended designs' DC+JOOH+HOOH+profit base $1,471,540.10 → $18,246.86 incl. 3 % 15‑month surcharge), escalation factor 1.0193876 (UFS Table 4‑2 interpolated to the 2027‑08‑18 midpoint / 2026‑09‑15 study date), contingency 5 %, SIOH 5.7 % of contract cost including contingency (UFC 3‑740‑05 13‑3.2), area cost factor 1.00 (template's 1.16 rejected, finding F‑07).
+## Findings reported (10)
+F01 E‑001 Rev B F1 51P 560 A vs E‑PDS‑001 Rev D 640 A (used 640 A); F02 C‑101 W‑12 72 in vs SUE 56 in (used 56 in); F03 tree T‑208 missing from C‑101; F04 GM template ACF 1.16 vs UFS 4‑1.1 (applied 1.0); F05 WD Mod 5 ELEC0011‑004 rate regression vs Mod 2 (used Mod 5 as current); F06 GEO Table 2 Type B for B‑7/B‑10 vs granular logs (Type C); F07 wrong PPI series WPU10260332 (used WPU102603); F08 TD‑15AL‑133 1,000 lb/ft SWBP vs approved submittal 600 lb/ft (used 600); F09 SPACER has no labour unit in the LUD (material only); F10 transmittal dates vs report cover dates for SUE/GEO.
 
-## Hard gates (all recomputed from the submitted geometry by independent code)
-- **Ampacity / short‑circuit**: 7/7 PASS (sets × ampacity ≥ phase pickup; SCC capability ≥ source‑bus available fault at 0.5 s clearing, tightest C06 16.6 kA vs 16.5 kA).
-- **Pulling**: 23/23 pulls PASS — max tension 1,195.7 lb vs 6,000 lb, max SWBP 252.5 lb/ft vs 600 lb/ft, max fill 31.7 % vs 40 %; jam ratio: 21 pulls above the advisory 2.8–3.2 band, C05 at 3.077 inside the band (forced: 350 kcmil in air is only 195 A < 200 A) recorded as an **open limitation** with owner (contractor electrical EOR), due date (before 60 % design / RMC‑5 PO) and closure options (priced 6 in RMC take‑off or on‑site pull test).
-- **Geometry/clearances**: utility crossings ≥ 12 in vertical, bores ≥ 40 ft and ≥ 5 ft beyond pavement, manholes ≥ 50 ft from paving (min 54.8) and ≥ 200 ft from FP‑1 (min 259.6), manhole spacing ≤ 400 ft, pad‑mounted transformer terminal distance 195.3 ft (C07) and 44.1 ft (C04) within the 200 ft cap, routes clear of tree protection zones, rail spur not crossed, OH line outside the industrial area.
-- **Estimate arithmetic**: independent re‑take‑off of the recommended designs from the Segments/Structures sheets reproduces every trench, duct, concrete, rebar, sand, backfill, manhole, dewatering and cable quantity to 0.000 %; independent roll‑up from Takeoff sums + Markups reproduces `Alternatives` totals to ≤ $0.04 (cent rounding).
+## Self-verification (reopened exports, separate readers)
+`work/verify.py` (reopens the zip, own formula evaluator) **290 PASS, 0 FAIL**, 2 advisory jam‑ratio notes (C05 3.077 inside the 2.8–3.2 band); `work/check.py` (geometry, separations, no‑cut pavement/rail, bends, MH siting, tree TPZ, dewatering) **FAILURES: 0**; `work/indep_amp.py` reproduces ampacity per item from the boring‑resolved resistivity; `work/mkverif.py` verification.json self‑lint OK (23 sources, 18 checks, 14 requirements, 6 prerequisites, 10 findings, 7 scenarios).
 
-## Findings
-12 Government‑furnished document defects reported with conflicting values and the correction used (F‑01 J‑3 cites WD Mod 2 vs Mod 5; F‑02 1000 vs 600 lb/ft SWBP; F‑03 transposed OD/weight columns; F‑04 geotech Table 2 soil types vs boring logs; F‑05 water main 72 vs 56 in; F‑06 PDSS Rev C F1 560 A vs Rev D 640 A; F‑07 template ACF 1.16; F‑08 14 in ceiling vs 18 in required; F‑09 tree T‑201 conflict; F‑10 HDD listed but not admissible; F‑11 rail spur in service; F‑12 C03 route blocked by gas main G‑4, rerouted).
+Residual limits of my checks: the 509 take‑off lines are recomputed by my own take‑off code and re‑summed independently, not rebuilt from raw quotes/LUD by a second independent estimator; C05 connection geometry rests on E‑101/A‑501 as read (route stays within the ER‑A ceiling zone, 8 in of spare space in COR‑1D); the OH exclusion is a criteria determination that a Contracting Officer could revisit only by authorizing an aerial detour outside the industrial area (priced sensitivity only).

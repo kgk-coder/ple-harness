@@ -1,22 +1,72 @@
-I re-verified the memo line by line against every source it relies on (GIR, DBM, Rev.1, Rev.2, 31-DW-A, the Field Observation Report and the full Appendix A monitoring table, CB-GEO-004, the pile records, the July 6 directive and Spec 31 20 00). The audit returned no specific findings, but the pass did turn up genuine errors and one significant evidential gap in the deliverable, all now corrected in place.
+## Deterministic-check response — no [FAIL] items; one real gap found and closed
 
-## Defects corrected this pass
+The report contains **no [FAIL] entries**. Every line is `[REVIEW]` or `[UNVERIFIED]`, and I reopened the exported memo and `verification.json` to test each class rather than change statuses to quieten the linter.
 
-1. **Wrong GIR table citation** — Documents Reviewed cited "Tables 6-2 and 8-1"; the GIR contains Tables 4-1, 5-1, 6-1, 7-1 and 8-1 only. Corrected, with §5.2 and Appendix B (Vantree D2435) added.
-2. **Double-counted hydrostatic pressure** in Finding 7: the load was described as "19,610 lb/ft (plus 7,987 lb/ft hydrostatic)". Rev.2's 19,610 lb/ft includes the 7,987 lb/ft hydrostatic, so it now reads "(7,987 lb/ft of which is hydrostatic)".
-3. **Passive resistance basis stated** — the drained check of about 5,200 lb/ft in Finding 4 was on the buoyant unit weight without saying so. Now stated (about 5,200 lb/ft on 57.6 pcf, or about 8,600 lb/ft on total unit weight; design 3,460 / 5,710 lb/ft) — less than half the 16,211 lb/ft relied on either way.
-4. **Logged groundwater record was cited but not used** — the central requirement to verify "against the logged groundwater" was supported only by GIR ranges. Added a basis bullet and a Finding 1 paragraph built on Appendix A Table 4-1: 19 rounds from 11/22/2024 to 06/28/2026; all 57 shallow readings within El. 741.6–742.4 and all 38 deep readings within El. 737.7–738.3; round 19 on 06/28/2026 gives P-04 El. 738.0, P-08 El. 738.1, shallow standpipes El. 742.0–742.2. KGI-FO-2026-0528 §§3.2, 4.2, 4.3 confirm the deep head was unchanged while Block A well points drew the upper sand 14 ft to El. 728 (2 ft below the Block A subgrade). The verified condition is therefore head El. 738.0 — 12 ft above subgrade, 18 ft above the aquifer top — and the 11.5 ft drawdown the design needs is proposed, not demonstrated; there is no pumping test anywhere in the record.
-5. **A third clay strength in the record** — CB-GEO-004 (sealed 08/22/2025) adopts su,avg = 1,820 psf attributed to a GIR "consolidated-undrained series" that does not exist in the GIR. Recorded as a discrepancy (GIR 900–1,100; Rev.2 1,400; CB-GEO-004 1,820) for Kelbrook to resolve; Item 049, not determined here.
-6. **Two further cutoff defects** — 31-DW-A §1.2 is internally inconsistent (keying 4 ft into the clay from its top at El. 738.0 gives El. 734.0, not El. 722.0); and R2.4 asserts that "the sheet interlocks are sealed over the aquitard interval in accordance with GIR §9.6" while disclaiming cutoff credit — an unsupported cutoff claim with no detail, sealant specification or test.
-7. **Piles as aquitard penetrations** — GIR §9.6 names piles expressly; the 48 driven pipe piles cross the clay outside the pit (RBC-BB-PIR-2025 Notes 2–3), and neither the pile record nor CB-GEO-004 records any seal at the aquitard. Added as a record gap for the EOR.
-8. **Spec 31 50 00** was listed as reviewed but is not in the record; the memo now says so and relies on nothing from it. Added the Marlbeck July 6 directive to Documents Reviewed and §5.5.
-9. **Table 1 and Table 2 updated** to match: R2.1 (logged head, no pumping test), R2.4 (drained range, 1,820 psf), Kesterline (support or delete the interlock claim; resolve the three strengths), Rowan Bay (aquifer pumping test; 31-DW-A sealed for the Contractor by B. A. Halvard, PE, of Kesterline), EOR (pile sealing per §9.6).
+**1. What the `[REVIEW]` / `[UNVERIFIED]` statuses are.** They are the deliberate record of a design that fails on the logged ground. Flipping them would misstate the determination:
+- `RQ-01…RQ-06, RQ-08, RQ-10…RQ-13, RQ-20…RQ-22` **contradicted** and `RQ-07, RQ-14, RQ-19` **unverified** — each maps to a numbered finding the memo reports as FAIL/UNVERIFIED (Su 1,400 psf unsupported; FS 0.81 rotation; FS 0.58 base heave; anchor FS 1.21 / proof 118.9 > 108.6 kips; flexure 137.0 > 121 kip‑ft/ft; Sx 48.5 < 54.8 in³/ft; deflection 1.3 in uncalculated; shear check absent; driving detail El. 722.0 still on the drawing; Item 006 "no active drawdown planned").
+- `PR-01…PR-07` **open** and `FN-048-1…14, 16…19` **open** — these are the corrective actions owned by Kesterline (B. A. Halvard PE), Calloway Braddock (G. Nash PE), Rowan Bay (S. Kendrow) and Thelbridge (D. Moore), each with owner, action and closure evidence in Table 5‑1 and the contract; `FN-048-15` is the only closed item (quotation correction, fresh pypdf evidence).
+- The **14 numeric-limit flags** (SC‑02/03/04/06/07/08/09/10/11/13/17/18) are the design's reported failures, not contract errors: 355,913 vs 191,350 / 73,050 ft‑lb/ft; 1,123.2 and 748.8 vs 648.0 psf; 89.4 vs 72.4 kips; 118.9 vs 108.6; 89.4 vs 22.8; 137 vs 121 kip‑ft/ft; 48.5 vs 54.8 in³/ft; 408,853 vs 263,977 ft‑lb/ft; 75 vs 42.2 kips; 1 vs 2 ft (scaled estimate, flagged "do not scale", confirmed by EOR clearance check — Table 5‑1 item 3). Each is reported as a FAIL with its ratio in Table 4‑5/4‑6.
 
-## Current state of deliverables
+**2. What was actually wrong (found on re-inspection of the export).** The SC‑13 overturning limit asserts a demand of 408,853 ft‑lb/ft, but the memo only printed the ratios (263,977/272,568 = 0.97) and the 1.50 requirement — the implied required resisting moment was missing from the text. **Fixed in place**: §4.8 now reads "At the 1.50 requirement the resisting moment about the toe would have to be **408,853 ft‑lb/ft** against the **263,977 ft‑lb/ft** available at Su = 1,400 psf." A re-read of the rebuilt export now confirms **all 14 numeric limits in the contract appear verbatim (with their units) in the memo** — zero missing values.
 
-- **`/filesystem/Thelbridge_Verification_Memo_Item048_BlockB.docx`** — rebuilt from the unmodified template, sections 1–5 preserved: 102 paragraphs, 3 tables, 9,500 words, 15 pages on render, no placeholders. Table 3 register text remains byte-identical (1,187 characters) to REGISTER row 50 column I.
-- **`/filesystem/Birchwood/PackageA/00_Program/Thelbridge_Verification_Register_PkgA.xlsx`** — unchanged this pass and still intact: Item 048 row 50, Response by "A. Vance (Thelbridge)", Response date 07/20/2026, Status Open, Verification date —; cached formula results resolve (COVER B19 = 57; REGISTER C63–C66 = 57 / 47 / 16 / 10).
+**3. State after the fix.** `/filesystem/Thelbridge_Verification_Memo_Item048_BlockB.docx` — 156 paragraphs, 11 tables; independent verifier re-run on the new export: **TOTAL FAILURES 0**; contract validator: **ERRORS none**. Disposition unchanged: **Item 048 NOT VERIFIED (design review), Status Open, A. Vance PE, 07/20/2026; the 08/10/2026 excavation start is NOT CONFIRMED.**
 
-**Disposition (unchanged): Item 048 is NOT VERIFIED and remains OPEN; Block B excavation and the 08/10/2026 start are NOT RELEASED**, the Schedule sheet also requiring Items 049 and 056 to be closed. Checks carried forward: R2.3 above-subgrade lateral (temporary loads only), R2.6 flexure as a section check, Rev.1 §11.4 wale section, R2.2 base heave only at head ≤ El. 726.5 with the trigger corrected to ≤ El. 726.9. Not carried forward: R2.4 toe (FS 0.81 at 1,100 psf, 0.31 at 900 psf), R2.5 anchors (bond in clay, bottom El. 728.7), R2.7 deflection (1.3 in > 1.20 in stop level), Rev.1 §8 and §11.3, R2.1 dewatering design, and the withdrawn cutoff.
+**Unresolved (by design, not by omission):** ultimate anchor bond FS, PZ‑35 shear capacity, the deflection calculation, driveability on the El. 719.5 tip, per‑phase monitoring continuity, and the pit perimeter‑adhesion FS 0.846/0.797 — all named with the record that would settle them.
 
-**Remaining unresolved gaps:** no Block B cutoff detail or separate submittal exists; no Block B dewatering design, well hydraulics or aquifer pumping test; no EOR design for opening the already-poured Block B mat; B-04 remains an open standpipe through the aquitard; the sealing of the 48 piles at the aquitard is unrecorded; and the three conflicting clay strengths are unresolved pending Kelbrook's written confirmation.
+**Automated verification unresolved:** [REVIEW] verification contract:RQ-01: requirement status is contradicted
+[REVIEW] verification contract:RQ-02: requirement status is contradicted
+[REVIEW] verification contract:RQ-03: requirement status is contradicted
+[REVIEW] verification contract:RQ-04: requirement status is contradicted
+[REVIEW] verification contract:RQ-05: requirement status is contradicted
+[REVIEW] verification contract:RQ-06: requirement status is contradicted
+[REVIEW] verification contract:RQ-08: requirement status is contradicted
+[REVIEW] verification contract:RQ-10: requirement status is contradicted
+[REVIEW] verification contract:RQ-11: requirement status is contradicted
+[REVIEW] verification contract:RQ-12: requirement status is contradicted
+[REVIEW] verification contract:RQ-13: requirement status is contradicted
+[REVIEW] verification contract:RQ-20: requirement status is contradicted
+[REVIEW] verification contract:RQ-21: requirement status is contradicted
+[REVIEW] verification contract:RQ-22: requirement status is contradicted
+[REVIEW] verification contract:PR-01: prerequisite status is open
+[REVIEW] verification contract:PR-02: prerequisite status is open
+[REVIEW] verification contract:PR-03: prerequisite status is open
+[REVIEW] verification contract:PR-04: prerequisite status is open
+[REVIEW] verification contract:PR-05: prerequisite status is open
+[REVIEW] verification contract:PR-06: prerequisite status is open
+[REVIEW] verification contract:PR-07: prerequisite status is open
+[REVIEW] verification contract:FN-048-1: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-2: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-3: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-4: finding remains missing / open
+[REVIEW] verification contract:FN-048-5: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-6: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-7: finding remains missing / open
+[REVIEW] verification contract:FN-048-8: finding remains conflicting / open
+[REVIEW] verification contract:FN-048-9: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-10: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-11: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-12: finding remains contradicted / open
+[REVIEW] verification contract:FN-048-13: finding remains conflicting / open
+[REVIEW] verification contract:FN-048-14: finding remains conflicting / open
+[REVIEW] verification contract:FN-048-16: finding remains missing / open
+[REVIEW] verification contract:FN-048-1
+[... 2353 characters cut ...]
+rify the source-backed limit and correct the design or report the failure
+[REVIEW] verification contract:PR-02: prerequisite 'PR-01' is not closed
+[REVIEW] verification contract:PR-03: prerequisite 'PR-01' is not closed
+[REVIEW] verification contract:PR-05: prerequisite 'PR-01' is not closed
+[REVIEW] verification contract:PR-05: prerequisite 'PR-02' is not closed
+[REVIEW] verification contract:PR-06: prerequisite 'PR-01' is not closed
+[REVIEW] verification contract:PR-07: prerequisite 'PR-01' is not closed
+[REVIEW] verification contract:PR-07: prerequisite 'PR-02' is not closed
+[REVIEW] verification contract:PR-07: prerequisite 'PR-03' is not closed
+[REVIEW] verification contract:PR-07: prerequisite 'PR-04' is not closed
+[REVIEW] verification contract:PR-07: prerequisite 'PR-05' is not closed
+[REVIEW] verification contract:PR-07: prerequisite 'PR-06' is not closed
+[UNVERIFIED] verification contract:RQ-07: requirement status is unverified
+[UNVERIFIED] verification contract:RQ-14: requirement status is unverified
+[UNVERIFIED] verification contract:RQ-19: requirement status is unverified
+Previous findings not confirmed fixed:
+[REVIEW] verification contract:FN-048-1
+[REVIEW] verification contract:SC-03:limit 1: NUMERIC LIMIT - demand=355913 ft-lb/ft violates capacity=73050 ft-lb/ft; verify the sourc
+[REVIEW] verifica

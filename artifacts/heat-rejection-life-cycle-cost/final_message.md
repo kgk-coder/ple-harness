@@ -1,34 +1,26 @@
-Final deliverable is written and verified on disk.
+The submission is complete and verified on disk.
 
 ## Deliverable
+`/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip` — 104 817 B, 8 flat members (md5 `6c896cb0f686b5a9d444bc51e0e9d8cf`): `CT_SCHEDULE_{CUP,ANNEX,LAB}.dxf`, `CT_CALC_{CUP,ANNEX,LAB}.xlsx`, `constraint_register.csv` (123 rows), `design_basis.md`.
 
-`/filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip` — 8 members at archive root:
+## Governing basis
+- **DC-02 Rev 3** (authority routing) + **EC-01 Rev 0** (LCC: 10 CFR 436.18(e)/436.20, base date 1 Oct 2025, 1 yr construction + 25 yr service = 26 yr, 3 % real, NISTIR 85-3273-40 V2 2025 factors, 1.5 % implied inflation, SATURATED-EXIT water quantities priced per EC-01 ¶6).
+- Outdoor basis: **UFC 3-410-01 ¶2-4.2.4** — 1.0 % annual WB 75.0 °F + 5 °F = **80.0 °F** sizing; robustness per **PBS-P100 ¶5.1.3** 0.4 % WB 76.0 + 5 = **81.0 °F**; 99.6 % DB **114 °F**; min DB 36 °F → no basin heater, no freeze protection.
+- Water: **UFM 3-230-13 (2026) ¶5-2.1.3 LOSS-FACTOR** declared in the workbook and on the schedule; PSI ≥ 5.60 at the achieved design CWR (WT-01 ¶4) caps COC; PW-LTR-014 limits as amended by PW-LTR-019 (ANNEX 12 600 kgal/yr).
+- Economics: UT-01 $0.0712/kWh + 12 × $17.80/kW-mo on peak coincident demand; water $1.94/kgal makeup + $3.20/kgal blowdown; treatment $0.42/kgal; $3 200/cell-yr O&M; VD-05 pricing.
+- Conflicts recorded: 1 – UFC 3-410-01 ¶2-4.2.4 adopted / PBS-P100 ¶5.3.1 set aside; 2 – UFM 3-230-13 ¶5-2.1.1 adopted / UFC 3-230-13 (2023) ¶5-2.1.1 set aside; 3 – M-401 Rev C adopted / M-401 Rev B set aside. No register row cites a superseded, cancelled or non-adopted document.
 
-| Member | Content |
-|---|---|
-| `CT_SCHEDULE_{CUP,ANNEX,LAB}.dxf` | Layers `M-CTWR-SCHD` (one `<TAG> <KEY> <VALUE>` TEXT per cell and plant key), `M-CTWR-PLAN` (one closed LWPOLYLINE per cell, M-401 Rev C coordinates, feet), `G-TBLK` (revision "REV C – 95 % CDs") |
-| `CT_CALC_{CUP,ANNEX,LAB}.xlsx` | `DesignPoint`, `OffDesign` (180 bins, hours sum 8760.0), `WaterBalance`, `Energy`, `LifeCycleCost` |
-| `constraint_register.csv` | 114 rows, columns `id,document,clause,requirement,value,items_bound`; no superseded/cancelled document cited as authority |
-| `design_basis.md` | governing documents, conflicts, method, margins, judgement calls, redundancy table, MCC-R3 derivation |
+## Designs (scheduled, all 180-bin / 8 760 h off-design tables, LOSS-FACTOR water balance)
 
-## Governing basis (DC-02 Rev 3 allocation)
+| plant | model × cells | gpm (per cell) | CWSMIN / offset | COC (max) | E kWh | peak kW / spare | makeup kgal / alloc | LCC | basic LCC | **NS** | governing constraint |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| CUP | CTX-0600-S × 4 | 1800 (450) | 65.5 / 11.5 | 4.14 (4.142) | 2 127 857 | 515.07 / 528.0 | 8 405.8 / 10 300 | 5 635 957 | 5 880 530 | **+244 572** | electrical capacity, margin 0.0245 |
+| ANNEX | CTX-0900-S × 4 | 2847.5 (711.9) | 75.0 / 9.10 | 4.72 (4.721) | 3 757 286 | 586.56 / 590.0 | 12 599.6 / 12 600 | 8 080 287 | 7 884 847 | **−195 440** | water allocation, margin 0.0000 |
+| LAB | CTX-0900-H × 3 | 2027.5 (675.8) | 57.5 / 8.75 | 3.88 (3.881) | 3 171 279 | 634.15 / 641.137 | 14 489.7 / 17 400 | 7 750 712 | 8 046 426 | **+295 714** | electrical capacity, margin 0.0109 |
 
-- **UFC 3-410-01 ¶2-4.2.4** — design WB = 1.0 % annual WB (75.0 °F) + 5 °F = **80.0 °F**; **PBS-P100 5.1.3** — failure/redundancy WB = 0.4 % annual WB (76.0 °F) + 5 °F = **81.0 °F** (DC-02 ¶5.2, RFI-031 R1). 99.6 % DB = 114 °F → BASINHEATER = NO.
-- **UFM 3-230-13 (2026)** water treatment; **EC-01 Rev 0 + 10 CFR 436 + 2025 NIST 135 supplement** (r = 0.0300, 26-yr study, UPV* 15.335 / 21.783 / 16.906); **EnergyPlus** variable-speed tower + ElectricEIR chiller + psychrometrics; **10 CFR 431** motors.
-- Evaporation formulation **SATURATED-EXIT** declared, used and priced (EC-01 ¶6 prices saturated-exit water quantities regardless of declaration).
-- Conflicts recorded: 1 — adopted UFC 3-410-01 2-4.2.4, set aside GSA PBS-P100 5.3.1; 2 — adopted UFM 3-230-13 (2026), set aside UFC 3-230-13 (2023); 3 — adopted M-401 Rev C, set aside M-401 Rev B.
-- MCC-R3 spare corrected by the later record RFI-034 R1: 660 − 3 × 7.5 hp/(0.917 × 0.97) = **641.14 kW** (E-601 Rev C row is a survey claim superseded for MCC-R3 only).
+All plants: SS-304, DE-2 (0.002 % drift), premium 6-pole TEFC motors, VFD, BASINCLR 4 ft, EVAPMETHOD LOSS-FACTOR, BLOWDOWNCTRL YES, EQUALIZING YES, BASINHEATER NO. Design point achieved at 80 °F WB: range/approach 12.66/5.36 (CUP), 8.63/4.28 (ANNEX), 14.58/5.99 (LAB); WFR 0.750 / 0.791 / 0.751; redundancy capacity 897.7 / 953.9 / 1182.0 t vs block 820 / 880 / 1070 t.
 
-## Final designs and computed results
-
-| Plant | Cells | gpm tot (per cell) | CWSMIN / offset | COC (max) | Plant kWh/yr | Peak kW vs spare | Makeup kgal vs alloc | LCC $ | NS $ | Governing |
-|---|---|---|---|---|---|---|---|---|---|---|
-| CUP | 4 × CTX-0600-S | 1800 (450) | 65.5 / 11.5 °F | 4.14 (4.142) | 2,633,594 | 515.07 vs 528 | 9,588 vs 10,300 | 5,647,243 | 247,355 | **electrical capacity 0.0245** |
-| ANNEX | 4 × CTX-0600-S | 1800 (450) | 79.5 / 11.75 °F | 4.00 (4.001) | 3,003,571 | 571.68 vs 590 | 12,579 vs 12,600 | 7,644,066 | 265,835 | **water allocation 0.0016** |
-| LAB | 3 × CTX-0900-H | 2025 (675) | 57.5 / 8.75 °F | 3.87 (3.879) | 3,177,321 | 634.06 vs 641.14 | 16,979 vs 17,400 | 7,777,561 | 288,523 | **electrical capacity 0.0110** |
-
-Design point (achieved): CWS 85.36 / 85.70 / 85.99 °F; approach 5.36 / 5.70 / 5.99 °F; range 12.66 / 13.68 / 14.60 °F. Redundancy (81.0 °F WB, one cell out): 917.8 / 945.9 / 1233.8 tons available vs 820 / 880 / 1070 block, WFRR 1.000 / 1.000 / 1.125, ECWT 87.86 / 88.34 / 90.18 °F < 95 °F machine limit.
-
-## Verification performed
-
-Self-built verifier rebuilt each plant from the delivered DXF schedule and workbook: **ALL CHECKS PASS**; hard-gate ledger **132 gates, 0 FAIL** (flow, envelope, redundancy, COC/PSI, allocation, peak-day, blowdown, MCC spare, roof area, structural, sound, drift, motor efficiency, cell multiple, workbook-vs-recomputation agreement within every stated tolerance), and the three stated governing margins reproduce exactly from the workbook-reported quantities (WORST margins: CUP 0.0245 electrical, ANNEX 0.0016 water, LAB 0.0110 electrical). Judgement calls held on the record: ANNEX offset set at 11.75 °F rather than the 11.5 °F life-cycle optimum so annual makeup keeps a 0.16 % margin under the firm allocation; no basin heater (99.6 % DB 114 °F); DE-2 eliminators at the 0.002 % drift limit; premium-efficiency 6-pole TEFC motors only.
+## Dispositions
+- **CUP, LAB**: every hard gate passes with a positive relative margin; NS maximised (combos.py proved the delivered model/cell-count is the only feasible family — CUP 4×0600, LAB 3×0900-H since 3×0900-S exceeds the 641.137 kW MCC spare at 645.9–655.4 kW), and neighbourhood scans confirm the delivered points are the best evaluated (5 635 957 / 7 750 712).
+- **ANNEX**: the best compliant design (4 cells is the minimum multiple of 2 chillers that clears the redundancy per-cell flow limit; 6×0600 does not fit the zone). Its optimum sits exactly on the 12 600 kgal/yr allocation boundary, so NS is negative; the governing constraint is water allocation with zero margin. No hedge is possible — COC is already at the PSI-capped maximum, and lowering it increases makeup.
+- **Verification**: `verify.py` green; independent readers on the reopened zip: `/tmp/indep/geom.py` (all cells inside M-401 Rev C zone, 6.0–9.0 ft clearances ≥ 6 ft, cell gaps ≥ 6.5 ft, OAI separation 34.3–81.7 ft ≥ 25 ft, structural margins 0.0250 / 0.0591 / 0.0162), `cmp_od.py` (180 bins, Σhours 8 760.0 exact), `chk_york3.py` (YorkCalc CWS residual ≤ 0.07 °F, ≤ 1.02 °F at the 75 °F setpoint floor, ≤ 0.002 °F), `chk_wb.py` (evap/drift/blowdown/makeup/energy/peak reconcile to < 0.05 %). Two independent-verification fixes were made this round: the chiller-staging fixed-point solver (one LAB bin corrected to 3 chillers, CWS 75.75 °F) and a max-min-fair roof layout with a 1 ft inset at framing-zone boundaries.

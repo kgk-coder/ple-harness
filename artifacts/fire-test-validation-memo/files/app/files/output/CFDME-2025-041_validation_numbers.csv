@@ -1,0 +1,63 @@
+item,value,unit,basis
+T_initial_ambient,21.0,degC,RBFMT-25-0918 §3.4
+avg_criterion_limit,160.0,degC,"21.0 degC + 139 degC rise, §5.1"
+single_point_criterion_limit,202.0,degC,"21.0 degC + 181 degC rise, §5.2"
+S_single_point_analog_interpolated,130.94,min,"run of record, T_unexposed_max_C crossing"
+S_single_point_analog_reported,131,min,nearest minute
+S_average_analog_interpolated,176.1,min,"run of record, T_unexposed_avg_C crossing"
+S_average_analog_reported,176,min,nearest minute
+D_certified,118.0,min,governing value of D: Ironwood IWFPE-CERT-25-0374 §2; RBFMT-25-0918 §5.3
+E_interpolated,12.94,min,E = S - D
+E_reported,13.0,min,E = S - D at reported whole minutes
+criterion_band_10pct_of_D,11.8,min,Validation Procedure §5
+u_num,4.0,min,Validation Procedure §4 default
+u_inp,6.0,min,Validation Procedure §4 default
+u_exp,5.0,min,Validation Procedure §4 default
+u_val_rss,8.77,min,sqrt(4^2+6^2+5^2)
+u_val_reported,9.0,min,§4: whole minutes
+primary_criterion_result,FAIL,,|E| vs 10% of D
+secondary_comparison,resolved model error (|E| > u_val),,|E| vs u_val
+max_prediction_clearing_criterion,129.8,min,D + 0.10*D
+max_prediction_within_u_val,127.0,min,D + u_val = 118 + 9
+run_export_ambient_at_t0,21.0,degC,t = 0 row: columns are absolute degC and start at the 21.0 degC initial ambient
+run_max_analog_at_130min_sample,200.5,degC,sample at 130 min
+run_max_rise_at_130min_sample,179.5,K,T_unexposed_max_C - 21.0 degC
+run_max_rise_at_131min_sample,181.1,K,T_unexposed_max_C - 21.0 degC
+run_avg_analog_at_176min_sample,159.9,degC,sample at 176 min
+run_avg_rise_at_176min_sample,138.9,K,T_unexposed_avg_C - 21.0 degC
+run_avg_analog_at_177min_sample,160.9,degC,sample at 177 min
+run_avg_rise_at_177min_sample,139.9,K,T_unexposed_avg_C - 21.0 degC
+sign_of_E,positive,,simulation over-predicts endurance
+criterion_separation_test,45.0,min,163 - 118
+criterion_separation_run_interpolated,45.16,min,"run, interpolated crossings"
+criterion_separation_run_reported,45,min,"run, nearest minute"
+governing_point_above_mean_test,85.0,K,181 K - 96 K rise at 118 min
+governing_point_above_mean_run,91.2,K,202.0 degC - mean analog at governance
+governing_point_above_mean_difference,6.2,K,run minus test
+run_export_row_count,181,count,E119_companion_sim_results.csv data rows
+run_export_resolution,1.0,min,"one row per minute, 0 min to 180 min"
+run_mean_analog_at_governance_interpolated,110.83,degC,T_unexposed_avg_C interpolated to the crossing instant (130.94 min)
+run_mean_analog_at_131min_sample,110.9,degC,sample at 131 min
+run_max_analog_at_131min_sample,202.1,degC,sample at 131 min
+elevation_above_mean_run_131min_sample,91.1,K,criterion limit 202.0 degC less the 131 min mean sample (110.9 degC); convention check against the interpolated 91.2 K
+tie_temperature_at_131min,252.1,degC,"T_tie_C at 131 min; embedded tie temperature, no equivalent in RBFMT-25-0918, not used in the rollup"
+client_amended_D_sensitivity,129.0,min,does not govern: inadmissible as D under Validation Procedure §6 (Rennert 10/09/2025)
+E_on_client_amended_D_sensitivity,2.0,min,sensitivity only
+criterion_band_on_client_amended_D_sensitivity,12.9,min,sensitivity only
+revC_thickness,305.0,mm,OAS-WUI-01_revC.FCStd
+revC_wythe,50.0,mm,OAS-WUI-01_revC.FCStd
+revC_air_gap,205.0,mm,OAS-WUI-01_revC.FCStd
+revC_width,1830.0,mm,OAS-WUI-01_revC.FCStd
+revC_height,2745.0,mm,OAS-WUI-01_revC.FCStd
+revC_tie_spacing,600.0,mm,OAS-WUI-01_revC.FCStd
+revC_tie_embedment,25.0,mm,OAS-WUI-01_revC.FCStd
+revD_parapet,610.0,mm,OAS-WUI-01_revD.FCStd
+revD_total_height,3355.0,mm,OAS-WUI-01_revD.FCStd
+revD_coping,50.0,mm,OAS-WUI-01_revD.FCStd
+revD_drip_overhang,25.0,mm,OAS-WUI-01_revD.FCStd
+two_hour_rung_threshold,120.0,min,Ironwood IWFPE-CERT-25-0374 §3
+D_shortfall_below_two_hour_rung,2.0,min,120 - 118
+D_shift_on_client_figure,11.0,min,129 - 118: direction of the client adjustment
+error_fraction_absorbed_by_client_figure,84.6,percent,(129 - 118) / |E| = 11 / 13
+revC_created,2025-10-08T09:14:22-07:00,,OAS-WUI-01_revC.FCStd
+revD_last_modified,2025-10-09T16:00:00-07:00,,OAS-WUI-01_revD.FCStd
