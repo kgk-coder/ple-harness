@@ -38,3 +38,12 @@ The [PLE WebSocket bridge](./taskbridge.py) handles evaluator communication.
 [The orchestrator](./serve.py) runs the workflow and returns the final summary;
 the deliverables remain in the task container for evaluation. Internal QA
 checks are not a substitute for the competition's external score.
+
+## Development artifacts
+
+The committed dev-set artifacts (29/29 tasks) were generated with this exact
+harness using DeepSeek V4.1 Flash via a local OpenAI-compatible endpoint, and
+scored locally with Qwen 3.8 27B FP8 as the rubric/checks judge. The declared
+submission model is `google-cloud/gemini-3.8-flash`; local scores (mean 0.526)
+are unofficial. `wiki_dump.sql` files contain per-run Wiki.js session-signing
+keys from disposable task containers, not real credentials.
